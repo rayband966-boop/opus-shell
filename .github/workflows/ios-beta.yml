@@ -1,82 +1,92 @@
-name: iOS beta IPA (unsigned)
-
-# Builds an unsigned beta IPA for iPhone on a GitHub-hosted macOS runner.
-# The IPA is added to the release for the current package.json version when
-# that release exists, and is always kept as a workflow artifact.
-# An unsigned IPA must be signed on a computer before it can be installed on
-# an iPhone: use Sideloadly, AltStore or a paid Apple Developer certificate.
+name: iOS Beta (unsigned IPA)
 
 on:
-  workflow_dispatch:
   push:
-    branches: [main]
     paths:
-      - "ios/**"
-      - ".github/workflows/ios-beta.yml"
+      - 'ios/**'
+      - 'src/**'
+      - 'index.html'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
+      - '.github/workflows/ios-beta.yml'
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build-ipa:
-    runs-on: macos-latest
+  build-unsigned-ipa:
+    runs-on: macos-15
     steps:
-      - name: Check out the repository
+      - name: Check out
         uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Build the web client
+        run: |
+          npm ci
+          npm run build
+          test -f dist/index.html
+          echo "Web client built: $(ls dist | wc -l) files"
 
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Generate the Xcode project
+      - name: Make the Xcode project
         working-directory: ios
         run: xcodegen generate
 
-      - name: Build the unsigned app
+      - name: Build unsigned IPA
         working-directory: ios
         run: |
-          set -euo pipefail
-          xcodebuild \
-            -project OpusShell.xcodeproj \
-            -scheme OpusShell \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            build
+          APP=$(xcodebuild -project OpusShell.xcodeproj -scheme OpusShell -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tee /tmp/xcodebuild.log | grep -E "BUILD (SUCCEEDED|FAILED)" || true)
+          echo "$APP"
+          if ! echo "$APP" | grep -q SUCCEEDED; then tail -100 /tmp/xcodebuild.log; exit 1; fi
+          APP_PATH=build/Build/Products/Release-iphoneos/OpusShell.app
+          ls -la "$APP_PATH"
+          test -f "$APP_PATH/Info.plist"
 
-      - name: Package the IPA
+      - name: Add the web client and on-phone scripts to the app
         working-directory: ios
         run: |
-          set -euo pipefail
-          APP="build/Build/Products/Release-iphoneos/OpusShell.app"
-          test -d "$APP"
-          VERSION=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' ../package.json | head -1)
-          test -n "$VERSION"
+          APP_PATH=build/Build/Products/Release-iphoneos/OpusShell.app
+          mkdir -p "$APP_PATH/web"
+          cp -R ../dist/. "$APP_PATH/web/"
+          test -f "$APP_PATH/web/index.html"
+          for f in OpusShell/ondevice-1.js OpusShell/ondevice-2.js OpusShell/ondevice-3.js OpusShell/ondevice-4.js; do
+            test -f "$f" || { echo "Missing $f"; exit 1; }
+          done
+          find "$APP_PATH/web" -maxdepth 1 -type f | head -20
+
+      - name: Zip unsigned IPA
+        working-directory: ios
+        run: |
+          APP_PATH=build/Build/Products/Release-iphoneos/OpusShell.app
           rm -rf Payload
           mkdir Payload
-          cp -R "$APP" Payload/
-          zip -qry "OpusShell-${VERSION}-ios-beta-unsigned.ipa" Payload
-          ls -la *.ipa
-          echo "IPA=OpusShell-${VERSION}-ios-beta-unsigned.ipa" >> "$GITHUB_ENV"
+          cp -R "$APP_PATH" Payload/
+          IPA=OpusShell-1.4.1-ios-beta-unsigned.ipa
+          rm -f "$IPA"
+          zip -qry "$IPA" Payload
+          unzip -l "$IPA" | grep -E "index.html|ondevice-1.js|OpusShell$" | head -10
+          shasum -a 256 "$IPA"
+          ls -lh "$IPA"
 
-      - name: Upload the IPA as a workflow artifact
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OpusShell-ios-beta-ipa
-          path: ios/*.ipa
-          if-no-files-found: error
+          name: OpusShell-1.4.1-ios-beta-unsigned
+          path: ios/OpusShell-1.4.1-ios-beta-unsigned.ipa
 
-      - name: Attach the IPA to the release
+      - name: Replace IPA on the v1.4.1 release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -eo pipefail
-          VERSION=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' package.json | head -1)
-          if gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release upload "v$VERSION" "ios/$IPA" --clobber
-          else
-            echo "Release v$VERSION not found. The IPA is in the workflow artifacts."
-          fi
+          gh release upload v1.4.1 ios/OpusShell-1.4.1-ios-beta-unsigned.ipa --clobber
