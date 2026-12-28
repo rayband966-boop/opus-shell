@@ -49,8 +49,9 @@ A beta iPhone build is on the [Releases page](https://github.com/rayband966-boop
 
 The iPhone app is a thin WebView shell. The Opus Shell server (Node.js) cannot run on iOS, so the app does not include it:
 
-- Run an Opus Shell server where the iPhone can reach it: on your computer on the same Wi-Fi (`HOST=0.0.0.0 npm start`) or on a server you host behind HTTPS. For AI replies, add a provider key in Settings on the server (or connect Ollama on the server computer).
+- Run an Opus Shell server where the iPhone can reach it: on your computer on the same Wi-Fi (`HOST=0.0.0.0 npm start`) or on a server you host behind HTTPS. For AI replies, use **Sign in with OpenRouter** in the iPhone app (see below), or add a provider key in Settings on the server.
 - Open the app, type the server address (for example `http://192.168.1.20:3000`), and tap **Connect**. The app saves the address on the device. Tap the small gear button at the top right to change it.
+- **Sign in with OpenRouter (iPhone app)**: when the app shows **AI disconnected**, tap **Sign in with OpenRouter** (also on the OpenRouter provider card in Settings). A Safari window opens inside the app. Sign in or make a free OpenRouter account, then authorize Opus Shell. The app receives its own code on a short-lived listener on `127.0.0.1`, exchanges it for an API key with OpenRouter, and saves the key on the Opus Shell server (the phone does not keep the key). The key is never shown again. OpenRouter accepts callback URLs on https or localhost/127.0.0.1 only, so the callback stays on the phone itself and no server or website is needed for it. If you cancel the Safari window, nothing is saved.
 - The server has no login. Use it only on a network you trust, or put it behind a password.
 
 The IPA is **unsigned**. iPhone does not install unsigned apps directly. Sign it with an Apple ID on a computer:
@@ -61,8 +62,8 @@ The IPA is **unsigned**. iPhone does not install unsigned apps directly. Sign it
 Beta limits:
 
 - The iPhone build was made by the GitHub Actions workflow, not by hand. It was not run on a real iPhone.
-- One-click OpenRouter sign-in is a desktop feature. In the iPhone app, open Settings → AI provider → OpenRouter and paste a free OpenRouter key.
 - On the local network, iOS asks for local network permission the first time the app connects.
+- The iPhone OpenRouter sign-in was compiled by the GitHub Actions workflow. It was not completed with a real OpenRouter account on a real iPhone; the desktop version of the same flow was checked against OpenRouter's auth and exchange endpoints.
 
 ## Single-file executables (browser version)
 
@@ -101,7 +102,7 @@ There is no unlimited free AI key, and the app ships with no key. Do not put you
 - That person signs in (or makes a free OpenRouter account with email or Google) and clicks allow. The app then works with that person's own free OpenRouter models. No key copying and no server for the sharer to host.
 - Each account has its own free limits (20 requests a minute, 50 a day) and can pay for more itself. If many people need much more free use, the alternatives need a server you run or each person's own Groq, Gemini or Ollama setup.
 
-The flow needs internet access to `openrouter.ai` and a browser on the same computer. In browser mode (not the desktop app) the sign-in button is hidden; paste an OpenRouter key instead. Remote-server mode saves the key on the remote server.
+The flow needs internet access to `openrouter.ai` and a browser on the same computer. In browser mode (not the desktop app or the iPhone app) the sign-in button is hidden; paste an OpenRouter key instead. Remote-server mode saves the key on the remote server. The iPhone app has the same **Sign in with OpenRouter** button: OpenRouter only accepts https or localhost callbacks, so the iPhone app receives the callback on a short-lived listener on `127.0.0.1` and saves the key on its Opus Shell server.
 
 ## Providers
 
@@ -166,7 +167,7 @@ opus-shell/
   scripts/build-exe.mjs       builds the Linux and Windows single-file executables
   scripts/build-desktop.mjs   builds the Linux and Windows desktop apps + archives
   ios/project.yml             XcodeGen spec for the iPhone beta app
-  ios/OpusShell/              SwiftUI WebView shell (server address setup, settings sheet)
+  ios/OpusShell/              SwiftUI WebView shell (server address setup, settings sheet, OpenRouter sign-in)
   .github/workflows/ios-beta.yml  builds the unsigned beta IPA on a macOS runner
   release/                    built desktop apps, single-file executables and checksums
 ```
@@ -197,4 +198,4 @@ npm run dev:server   # API server in watch mode
 - OpenRouter sign-in uses OpenRouter's official OAuth PKCE flow. The real auth URL and exchange endpoint were checked: OpenRouter accepts the URL and redirects to its sign-up page, and it rejected a bogus code with HTTP 400 "Invalid code". A full sign-in with a real OpenRouter account was not completed, so the key-saving step and the callback redirect after login were checked only with a local stub. OpenRouter free limits and the sign-in page can change. There is no unlimited free AI key.
 - The desktop app runs its own local server for the app window. You can point it at a remote Opus Shell server that you host, but the app does not include AI by itself and has no built-in login for remote servers.
 - Remote server mode was checked with a local server on another port (same computer). It was not tested across the internet or behind HTTPS.
-- The iPhone app is a beta: a WebView shell that loads the web client from a server address you enter. The IPA is unsigned and needs a signing tool or a paid Apple Developer account to install. It requires a reachable Opus Shell server and has no in-app OpenRouter sign-in. It was built by the GitHub Actions workflow and not yet run on a real iPhone.
+- The iPhone app is a beta: a WebView shell that loads the web client from a server address you enter. The IPA is unsigned and needs a signing tool or a paid Apple Developer account to install. It requires a reachable Opus Shell server. OpenRouter sign-in works in the app the same way as on desktop (OAuth PKCE, key saved on the server), but it was only compiled, not tested on a real iPhone. It was built by the GitHub Actions workflow and not yet run on a real iPhone.
