@@ -2,67 +2,40 @@ import SwiftUI
 
 @main
 struct OpusShellApp: App {
-    @AppStorage("serverURL") private var serverURL = ""
-
     var body: some Scene {
         WindowGroup {
-            RootView(serverURL: $serverURL)
+            RootView()
         }
     }
 }
 
-// Opus Shell for iPhone (beta) is a thin WebView shell. The Opus Shell server
-// (Node.js) cannot run on iOS, so the app opens the web client from a server
-// address that the user enters once. The address is saved on the device.
+// "phone" = chats and keys live on this phone (no computer needed).
+// "server" = use a paired Opus Shell server (empty serverURL with this mode
+// goes to SetupView).
 struct RootView: View {
-    @Binding var serverURL: String
-    @State private var showSetup = false
+    @AppStorage("serverURL") private var serverURL = ""
+    @AppStorage("appMode") private var appMode = ""
+    @AppStorage("deviceToken") private var deviceToken = ""
     @State private var reloadToken = 0
-
-    private var normalizedURL: URL? {
-        let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty,
-              let url = URL(string: trimmed),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              url.host != nil
-        else { return nil }
-        return url
-    }
 
     var body: some View {
         Group {
-            if let url = normalizedURL {
-                ZStack(alignment: .topTrailing) {
-                    WebView(url: url, reloadToken: reloadToken)
-                        .ignoresSafeArea()
-                    Button {
-                        showSetup = true
-                    } label: {
-                        Image(systemName: "gearshape.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(.primary)
-                            .padding(9)
-                            .background(.ultraThinMaterial, in: Circle())
-                    }
-                    .accessibilityLabel("Server settings")
-                    .padding(.trailing, 10)
-                    .padding(.top, 6)
-                }
-                .sheet(isPresented: $showSetup) {
-                    SetupView(
-                        serverURL: $serverURL,
-                        onConnect: { reloadToken += 1 },
-                        isFirstRun: false
-                    )
-                }
+            if appMode == "phone" {
+                WebView(url: opusLocalAppURL, token: "", onDevice: true, reloadToken: reloadToken)
+            } else if let url = serverAddress() {
+                WebView(url: url, token: deviceToken, onDevice: false, reloadToken: reloadToken)
             } else {
-                SetupView(
-                    serverURL: $serverURL,
-                    onConnect: { reloadToken += 1 },
-                    isFirstRun: true
-                )
+                SetupView(mode: $appMode, serverURL: $serverURL, deviceToken: $deviceToken) {
+                    reloadToken += 1
+                }
             }
         }
+    }
+
+    private func serverAddress() -> URL? {
+        let text = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        let withScheme = text.contains("://") ? text : "https://\(text)"
+        return URL(string: withScheme)
     }
 }
