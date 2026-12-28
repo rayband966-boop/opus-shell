@@ -3,15 +3,26 @@ import WebKit
 
 // Injected into the web client in the iPhone app. The web client shows the same
 // "Sign in with OpenRouter" button as the desktop app. The iPhone app has no
-// desktop server switch, so this bridge provides only the OpenRouter sign-in.
+// desktop server switch, so the desktop-only server calls return a clear
+// message and the Settings server-address control is hidden.
 private let signInBridgeScript = """
 (function () {
   var pending = null;
+  var desktopOnly = 'Remote server switching is in the desktop app.';
   window.__opusOpenRouterLoginDone = function (result) {
     if (pending) { var resolve = pending; pending = null; resolve(result); }
   };
   window.opusDesktop = {
     platform: 'ios',
+    getServerConfig: function () {
+      return Promise.resolve({ remoteUrl: '', localUrl: window.location.origin });
+    },
+    setRemoteServer: function () {
+      return Promise.resolve({ ok: false, error: desktopOnly });
+    },
+    testRemoteServer: function () {
+      return Promise.resolve({ ok: false, message: desktopOnly });
+    },
     openRouterLogin: function () {
       return new Promise(function (resolve) {
         if (pending) { resolve({ ok: false, message: 'An OpenRouter sign-in is already open.' }); return; }
@@ -25,6 +36,19 @@ private let signInBridgeScript = """
       });
     }
   };
+  var css = '.server-card .field:has(.segmented[aria-label="Server address"]){display:none}';
+  function addStyle() {
+    if (document.getElementById('opus-ios-style')) return;
+    var s = document.createElement('style');
+    s.id = 'opus-ios-style';
+    s.textContent = css;
+    (document.head || document.documentElement).appendChild(s);
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', addStyle);
+  } else {
+    addStyle();
+  }
 })();
 """
 
