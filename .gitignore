@@ -5,6 +5,7 @@ server/data/
 release/
 build/
 packaging/.build/
+packaging/native/.build/
 *.log
 .DS_Store
 
