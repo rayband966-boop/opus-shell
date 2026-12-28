@@ -1,6 +1,6 @@
 name: OpusShell
 options:
-  bundleIdPrefix: com.rayband
+  bundleIdPrefix: com.opusshell
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
@@ -9,8 +9,6 @@ settings:
     MARKETING_VERSION: "1.4.1"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
-    DEVELOPMENT_TEAM: ""
-    CODE_SIGN_STYLE: Manual
 targets:
   OpusShell:
     type: application
@@ -20,7 +18,7 @@ targets:
     info:
       path: OpusShell/Info.plist
       properties:
-        CFBundleDisplayName: Opus Shell
+        CFBundleDisplayName: Opus Shell Beta
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}
@@ -28,29 +26,15 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: false
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
-        NSCameraUsageDescription: "Opus Shell uses the camera to scan the pairing QR code that connects this phone to your Opus Shell server."
-        CFBundleURLTypes:
-          - CFBundleURLName: com.rayband.opusshell
-            CFBundleURLSchemes:
-              - opus-shell
+        NSLocalNetworkUsageDescription: Opus Shell connects to your Opus Shell server on your local network.
+        NSCameraUsageDescription: Opus Shell uses the camera to scan the pairing QR code that your computer shows.
+        ITSAppUsesNonExemptEncryption: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.rayband.opusshell
+        PRODUCT_BUNDLE_IDENTIFIER: com.opusshell.ios.beta
+        PRODUCT_NAME: OpusShell
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ENABLE_BITCODE: NO
-        SWIFT_OPTIMIZATION_LEVEL: "-Onone"
-        GENERATE_INFOPLIST_FILE: NO
-schemes:
-  OpusShell:
-    build:
-      targets:
-        OpusShell: all
-    run:
-      config: Debug
-    archive:
-      config: Release
+        CODE_SIGN_STYLE: Automatic
