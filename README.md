@@ -25,8 +25,9 @@ Ready-to-run desktop builds are on the [Releases page](https://github.com/rayban
 | `opus-shell_1.4.1_amd64.deb` | Linux Mint and other Debian/Ubuntu x86-64 desktops (recommended) |
 | `OpusShell-desktop-linux-x64.tar.gz` | Linux Mint and other x86-64 Linux desktops (no install) |
 | `OpusShell-desktop-win32-x64.zip` | Windows 10/11 x86-64 |
+| `OpusShell-1.4.1-ios-beta-unsigned.ipa` | iPhone, beta, unsigned (see [iPhone app (beta)](#iphone-app-beta)) |
 
-Each build is a folder with the Electron window, the Opus Shell server and the client. You do not need Node.js, npm, a browser or any other file.
+Each desktop build is a folder with the Electron window, the Opus Shell server and the client. You do not need Node.js, npm, a browser or any other file.
 
 - **Linux Mint (installed app)**: download `opus-shell_1.4.1_amd64.deb` and double-click it (or run `sudo apt install ./opus-shell_1.4.1_amd64.deb`). This installs the app to `/opt/opus-shell`, adds **Opus Shell** to the application menu with its icon, and makes the `chrome-sandbox` helper setuid root so the window starts normally. Start it from the menu or with `opus-shell` in a terminal. Remove it with `sudo apt remove opus-shell-desktop`.
 - **Linux Mint (no install)**: extract the `.tar.gz` (right-click → Extract Here, or `tar -xzf OpusShell-desktop-linux-x64.tar.gz`), open the folder `OpusShell-desktop-linux-x64`, then double-click `OpusShell`. If nothing starts, right-click `OpusShell` → Properties → Permissions → allow executing as a program.
@@ -41,6 +42,27 @@ Each build is a folder with the Electron window, the Opus Shell server and the c
 - App data is stored in `~/.local/share/opus-shell/` on Linux and `%APPDATA%\Opus Shell\` on Windows (`opus.db` and `uploads/`). Set `OPUS_DATA_DIR` to use another folder, `PORT` to pick a port, `HOST` is always `127.0.0.1`.
 - Only one copy runs at a time. Starting the app again focuses the open window.
 - Build the desktop builds with `npm run build:desktop`. They need `npm install` first (Electron and the packager are dev dependencies). Output is written to `opus-shell/release/` with `SHA256SUMS-desktop.txt`. The script also builds `opus-shell_<version>_amd64.deb` (needs `dpkg-deb`, present on Debian/Ubuntu/Mint) and adds `Install OpusShell.cmd` to the Windows folder.
+
+## iPhone app (beta)
+
+A beta iPhone build is on the [Releases page](https://github.com/rayband966-boop/opus-shell/releases) as `OpusShell-<version>-ios-beta-unsigned.ipa`. The GitHub Actions workflow `.github/workflows/ios-beta.yml` builds it on a macOS runner from `ios/project.yml` and `ios/OpusShell/`. You can also run that workflow by hand from the Actions tab.
+
+The iPhone app is a thin WebView shell. The Opus Shell server (Node.js) cannot run on iOS, so the app does not include it:
+
+- Run an Opus Shell server where the iPhone can reach it: on your computer on the same Wi-Fi (`HOST=0.0.0.0 npm start`) or on a server you host behind HTTPS. For AI replies, add a provider key in Settings on the server (or connect Ollama on the server computer).
+- Open the app, type the server address (for example `http://192.168.1.20:3000`), and tap **Connect**. The app saves the address on the device. Tap the small gear button at the top right to change it.
+- The server has no login. Use it only on a network you trust, or put it behind a password.
+
+The IPA is **unsigned**. iPhone does not install unsigned apps directly. Sign it with an Apple ID on a computer:
+
+- **Sideloadly** (Windows or macOS) or **AltStore**: connect the iPhone, add the IPA, and sign in with an Apple ID. A free Apple ID makes the app expire after 7 days and needs a re-sign; a paid Apple Developer account ($99 a year) lasts a year. TestFlight needs a paid account and an App Store Connect upload.
+- Or build and sign on a Mac: `brew install xcodegen`, run `xcodegen generate` in `ios/`, open `ios/OpusShell.xcodeproj` in Xcode, choose your team in Signing & Capabilities, then Run or Archive.
+
+Beta limits:
+
+- The iPhone build was made by the GitHub Actions workflow, not by hand. It was not run on a real iPhone.
+- One-click OpenRouter sign-in is a desktop feature. In the iPhone app, open Settings → AI provider → OpenRouter and paste a free OpenRouter key.
+- On the local network, iOS asks for local network permission the first time the app connects.
 
 ## Single-file executables (browser version)
 
@@ -143,6 +165,9 @@ opus-shell/
   packaging/desktop/          Electron desktop app entry (window, menu, local server, preload bridge, remote server setting) and icons
   scripts/build-exe.mjs       builds the Linux and Windows single-file executables
   scripts/build-desktop.mjs   builds the Linux and Windows desktop apps + archives
+  ios/project.yml             XcodeGen spec for the iPhone beta app
+  ios/OpusShell/              SwiftUI WebView shell (server address setup, settings sheet)
+  .github/workflows/ios-beta.yml  builds the unsigned beta IPA on a macOS runner
   release/                    built desktop apps, single-file executables and checksums
 ```
 
@@ -172,3 +197,4 @@ npm run dev:server   # API server in watch mode
 - OpenRouter sign-in uses OpenRouter's official OAuth PKCE flow. The real auth URL and exchange endpoint were checked: OpenRouter accepts the URL and redirects to its sign-up page, and it rejected a bogus code with HTTP 400 "Invalid code". A full sign-in with a real OpenRouter account was not completed, so the key-saving step and the callback redirect after login were checked only with a local stub. OpenRouter free limits and the sign-in page can change. There is no unlimited free AI key.
 - The desktop app runs its own local server for the app window. You can point it at a remote Opus Shell server that you host, but the app does not include AI by itself and has no built-in login for remote servers.
 - Remote server mode was checked with a local server on another port (same computer). It was not tested across the internet or behind HTTPS.
+- The iPhone app is a beta: a WebView shell that loads the web client from a server address you enter. The IPA is unsigned and needs a signing tool or a paid Apple Developer account to install. It requires a reachable Opus Shell server and has no in-app OpenRouter sign-in. It was built by the GitHub Actions workflow and not yet run on a real iPhone.
