@@ -1,0 +1,82 @@
+name: iOS beta IPA (unsigned)
+
+# Builds an unsigned beta IPA for iPhone on a GitHub-hosted macOS runner.
+# The IPA is added to the release for the current package.json version when
+# that release exists, and is always kept as a workflow artifact.
+# An unsigned IPA must be signed on a computer before it can be installed on
+# an iPhone: use Sideloadly, AltStore or a paid Apple Developer certificate.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-beta.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build the unsigned app
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project OpusShell.xcodeproj \
+            -scheme OpusShell \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package the IPA
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/OpusShell.app"
+          test -d "$APP"
+          VERSION=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' ../package.json | head -1)
+          test -n "$VERSION"
+          rm -rf Payload
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry "OpusShell-${VERSION}-ios-beta-unsigned.ipa" Payload
+          ls -la *.ipa
+          echo "IPA=OpusShell-${VERSION}-ios-beta-unsigned.ipa" >> "$GITHUB_ENV"
+
+      - name: Upload the IPA as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpusShell-ios-beta-ipa
+          path: ios/*.ipa
+          if-no-files-found: error
+
+      - name: Attach the IPA to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eo pipefail
+          VERSION=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' package.json | head -1)
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" "ios/$IPA" --clobber
+          else
+            echo "Release v$VERSION not found. The IPA is in the workflow artifacts."
+          fi
