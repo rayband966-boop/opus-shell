@@ -16,6 +16,11 @@ struct PairClaim {
     let token: String
 }
 
+// A pairing error with a message that the UI can show.
+struct PairError: Error {
+    let message: String
+}
+
 func parsePairCode(_ text: String) -> PairCode? {
     guard let comps = URLComponents(string: text),
           comps.scheme?.lowercased() == "opus-shell",
@@ -35,9 +40,9 @@ func parsePairCode(_ text: String) -> PairCode? {
 }
 
 enum PairClaimer {
-    static func claim(server: String, code: String, completion: @escaping (Result<PairClaim, String>) -> Void) {
+    static func claim(server: String, code: String, completion: @escaping (Result<PairClaim, PairError>) -> Void) {
         guard let url = URL(string: server + "/api/pair/claim") else {
-            completion(.failure("The server address in the QR code is not valid."))
+            completion(.failure(PairError(message: "The server address in the QR code is not valid.")))
             return
         }
         var req = URLRequest(url: url)
@@ -53,7 +58,7 @@ enum PairClaimer {
                 let message = timedOut
                     ? "The server did not answer in time."
                     : "Could not reach the server at \(server). Check that the iPhone is on the same network as the computer."
-                completion(.failure(message))
+                completion(.failure(PairError(message: message)))
                 return
             }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -65,7 +70,7 @@ enum PairClaimer {
             }
             let message = ((json?["error"] as? [String: Any])?["message"] as? String)
                 ?? "The server refused the pairing (HTTP \(status))."
-            completion(.failure(message))
+            completion(.failure(PairError(message: message)))
         }.resume()
     }
 }
@@ -125,8 +130,8 @@ struct PairScannerSheet: View {
                 switch result {
                 case .success(let claim):
                     onPaired(pair, claim.token)
-                case .failure(let message):
-                    errorText = message
+                case .failure(let error):
+                    errorText = error.message
                 }
             }
         }
