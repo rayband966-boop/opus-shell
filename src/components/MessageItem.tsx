@@ -1,0 +1,146 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Message } from '../types';
+import { attachmentUrl } from '../api';
+import Markdown from './Markdown';
+import { AlertIcon, CheckIcon, ChevronRightIcon, CopyIcon, OpusMark, RefreshIcon } from './Icons';
+
+interface MessageItemProps {
+  message: Message;
+  streaming: boolean;
+  onRetry: () => void;
+}
+
+function AttachmentChips({ message }: { message: Message }) {
+  const list = message.attachments || [];
+  if (!list.length) return null;
+  return (
+    <div className="msg-attachments">
+      {list.map((a) => (
+        <a
+          key={a.id}
+          className="msg-attachment"
+          href={attachmentUrl(a.id)}
+          target="_blank"
+          rel="noreferrer noopener"
+          title={a.name}
+        >
+          {a.kind === 'image' ? (
+            <img src={attachmentUrl(a.id)} alt={a.name} className="msg-attachment-img" />
+          ) : (
+            <span className="msg-attachment-file">
+              <span className="msg-attachment-name">{a.name}</span>
+              <span className="msg-attachment-size">{Math.max(1, Math.round(a.size / 1024))} KB</span>
+            </span>
+          )}
+        </a>
+      ))}
+    </div>
+  );
+}
+
+export default function MessageItem({ message, streaming, onRetry }: MessageItemProps) {
+  const [copied, setCopied] = useState(false);
+  const [showReasoning, setShowReasoning] = useState(false);
+  const reasoningSeen = useRef(false);
+
+  const reasoning = message.reasoning || '';
+  const content = message.content || '';
+  const isError = message.status === 'error';
+  const isStopped = message.status === 'stopped';
+
+  useEffect(() => {
+    if (reasoning && !content && !reasoningSeen.current) {
+      reasoningSeen.current = true;
+      setShowReasoning(true);
+    }
+  }, [reasoning, content]);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard unavailable */
+    }
+  };
+
+  if (message.role === 'user') {
+    return (
+      <div className="msg user">
+        <div className="bubble">
+          <AttachmentChips message={message} />
+          {content && <div className="bubble-text">{content}</div>}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="msg assistant">
+      <div className="avatar" aria-hidden="true">
+        <OpusMark size={16} />
+      </div>
+      <div className="msg-body">
+        {reasoning && (
+          <div className={`thinking${showReasoning ? ' open' : ''}`}>
+            <button type="button" className="thinking-toggle" onClick={() => setShowReasoning((v) => !v)}>
+              <ChevronRightIcon size={14} className="thinking-chevron" />
+              <span>{streaming && !content ? 'Thinking…' : 'Reasoning'}</span>
+              <span className="thinking-len">{reasoning.length} chars</span>
+            </button>
+            {showReasoning && <div className="thinking-text">{reasoning}</div>}
+          </div>
+        )}
+
+        {content && (
+          <div className="assistant-content">
+            <Markdown text={content} />
+            {streaming && <span className="stream-caret" aria-hidden="true" />}
+          </div>
+        )}
+
+        {streaming && !content && !reasoning && (
+          <div className="typing" aria-label="Assistant is thinking">
+            <span />
+            <span />
+            <span />
+          </div>
+        )}
+        {streaming && !content && reasoning && <span className="stream-caret" aria-hidden="true" />}
+
+        {isError && (
+          <div className="error-note" role="alert">
+            <AlertIcon size={15} />
+            <div className="error-text">
+              <strong>Reply failed.</strong> {message.error || 'The provider returned an error.'}
+            </div>
+            <button type="button" className="btn ghost small" onClick={onRetry}>
+              <RefreshIcon size={13} />
+              Retry
+            </button>
+          </div>
+        )}
+
+        {isStopped && !streaming && (
+          <div className="stopped-note">
+            <span>Stopped.</span>
+            <button type="button" className="link-btn" onClick={onRetry}>
+              Regenerate
+            </button>
+          </div>
+        )}
+
+        {!streaming && content && !isError && (
+          <div className="msg-actions">
+            <button type="button" className="msg-action" onClick={() => void copy()} title="Copy reply">
+              {copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+              <span>{copied ? 'Copied' : 'Copy'}</span>
+            </button>
+            {message.model && <span className="msg-model">{message.model}</span>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

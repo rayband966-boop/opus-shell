@@ -1,0 +1,34 @@
+{
+  "name": "opus-shell",
+  "version": "1.4.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "tsx watch server/src/index.ts",
+    "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "build:exe": "npm run build && node scripts/build-exe.mjs",
+    "build:desktop": "npm run build && node scripts/build-desktop.mjs",
+    "start": "tsx server/src/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p server/tsconfig.json",
+    "test": "tsx --test server/test/api.test.ts",
+    "test:server": "tsx --test server/test/api.test.ts"
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.5.0",
+    "electron": "^45.8.2",
+    "esbuild": "^0.28.2",
+    "postject": "^1.0.0-alpha.6",
+    "tsx": "^4.19.0",
+    "typescript": "^5.9.0",
+    "vite": "^6.3.0"
+  }
+}

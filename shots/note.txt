@@ -1,0 +1,1 @@
+test attachment content: The secret word is MANGO-42.
