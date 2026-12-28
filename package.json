@@ -3,7 +3,11 @@
   "version": "1.4.1",
   "private": true,
   "type": "module",
+  "bin": {
+    "opus-shell": "scripts/pair.mjs"
+  },
   "scripts": {
+    "pair": "node scripts/pair.mjs",
     "dev": "vite",
     "dev:server": "tsx watch server/src/index.ts",
     "build": "tsc --noEmit -p tsconfig.json && vite build",
@@ -11,7 +15,7 @@
     "build:desktop": "npm run build && node scripts/build-desktop.mjs",
     "start": "tsx server/src/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p server/tsconfig.json",
-    "test": "tsx --test server/test/api.test.ts",
+    "test": "tsx --test server/test/api.test.ts server/test/pair.test.ts",
     "test:server": "tsx --test server/test/api.test.ts"
   },
   "dependencies": {
