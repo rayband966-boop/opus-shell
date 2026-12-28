@@ -1,290 +1,239 @@
-import SwiftUI
 import AVFoundation
+import SwiftUI
+import UIKit
 
-enum PairScanResult {
-    case link(server: String, code: String)
-    case code(String)
-    case failed(String)
+// QR pairing for the iPhone app.
+// The computer shows a QR code with opus-shell://pair?server=<url>&code=<code>.
+// The app scans it, sends the one-time code to POST <server>/api/pair/claim, and
+// receives a device token that it keeps on the phone.
+
+struct PairCode {
+    let server: String
+    let code: String
 }
 
-enum PairError: Error {
-    case failed(String)
-    var message: String {
-        switch self {
-        case .failed(let text): return text
-        }
-    }
+struct PairClaim {
+    let token: String
 }
 
-// Reads the pairing QR code from `opus-shell pair --remote <address>`.
-// The link looks like: opus-shell://pair?server=<address>&code=<6 letters>
-func parsePairCode(_ raw: String) -> PairScanResult {
-    let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    if text.isEmpty { return .failed("The QR code is empty.") }
-    guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), scheme == "opus-shell" else {
-        return .failed("That is not an Opus Shell pairing code.")
-    }
-    let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-    let server = items.first { $0.name == "server" }?.value ?? ""
-    let code = (items.first { $0.name == "code" }?.value ?? "").uppercased()
-    if server.isEmpty { return .failed("The QR code has no server address.") }
-    guard let serverURL = URL(string: server), let s = serverURL.scheme?.lowercased(), s == "http" || s == "https" else {
-        return .failed("The server address in the QR code is not valid.")
-    }
-    let valid = code.count == 6 && code.allSatisfy { "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains($0) }
-    guard valid else { return .failed("The pairing code in the QR code is not valid.") }
-    return .link(server: server, code: code)
+func parsePairCode(_ text: String) -> PairCode? {
+    guard let comps = URLComponents(string: text),
+          comps.scheme?.lowercased() == "opus-shell",
+          comps.host?.lowercased() == "pair" else { return nil }
+    let items = comps.queryItems ?? []
+    guard let serverRaw = items.first(where: { $0.name == "server" })?.value,
+          let codeRaw = items.first(where: { $0.name == "code" })?.value else { return nil }
+    var server = serverRaw.trimmingCharacters(in: .whitespacesAndNewlines)
+    while server.hasSuffix("/") { server.removeLast() }
+    guard let url = URL(string: server),
+          let scheme = url.scheme?.lowercased(),
+          scheme == "http" || scheme == "https",
+          url.host != nil else { return nil }
+    let code = codeRaw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    guard code.count >= 4 else { return nil }
+    return PairCode(server: server, code: code)
 }
 
-struct PairScannerView: View {
-    var onResult: (PairScanResult) -> Void
-    var onCancel: () -> Void
-    @State private var status = AVCaptureDevice.authorizationStatus(for: .video)
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if status == .authorized {
-                QRCameraView { text in
-                    onResult(parsePairCode(text))
-                }
-                .ignoresSafeArea()
-            } else {
-                VStack(spacing: 14) {
-                    Image(systemName: "qrcode.viewfinder")
-                        .font(.system(size: 48))
-                        .foregroundStyle(.white)
-                    Text("Camera access is needed to scan the pairing QR code.")
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 30)
-                    Button {
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
-                            UIApplication.shared.open(url)
-                        }
-                    } label: {
-                        Text(status == .denied ? "Open Settings" : "Allow Camera")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .padding(.horizontal, 40)
-                }
-            }
-            VStack {
-                HStack {
-                    Spacer()
-                    Button {
-                        onCancel()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 30))
-                            .foregroundStyle(.white)
-                            .padding(16)
-                    }
-                }
-                Spacer()
-                Text("Point the camera at the QR code from `opus-shell pair`")
-                    .font(.footnote)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(Color.black.opacity(0.55))
-                    .clipShape(Capsule())
-                    .padding(.bottom, 30)
-            }
-        }
-        .onAppear {
-            if status == .notDetermined {
-                AVCaptureDevice.requestAccess(for: .video) { granted in
-                    DispatchQueue.main.async {
-                        status = granted ? .authorized : .denied
-                    }
-                }
-            }
-        }
-    }
-}
-
-// Minimal AVFoundation camera view. It calls onCode once.
-struct QRCameraView: UIViewRepresentable {
-    var onCode: (String) -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onCode: onCode)
-    }
-
-    func makeUIView(context: Context) -> PreviewView {
-        let view = PreviewView()
-        let session = AVCaptureSession()
-        view.session = session
-        view.previewLayer.session = session
-        view.previewLayer.videoGravity = .resizeAspectFill
-
-        guard let device = AVCaptureDevice.default(for: .video),
-              let input = try? AVCaptureDeviceInput(device: device),
-              session.canAddInput(input) else {
-            return view
-        }
-        session.addInput(input)
-        let output = AVCaptureMetadataOutput()
-        guard session.canAddOutput(output) else { return view }
-        session.addOutput(output)
-        output.setMetadataObjectsDelegate(context.coordinator, queue: DispatchQueue.main)
-        if output.availableMetadataObjectTypes.contains(.qr) {
-            output.metadataObjectTypes = [.qr]
-        }
-        DispatchQueue.global(qos: .userInitiated).async {
-            session.startRunning()
-        }
-        return view
-    }
-
-    func updateUIView(_ uiView: PreviewView, context: Context) {}
-
-    final class Coordinator: NSObject, AVCaptureMetadataOutputObjectsDelegate {
-        let onCode: (String) -> Void
-        private var done = false
-
-        init(onCode: @escaping (String) -> Void) {
-            self.onCode = onCode
-        }
-
-        func metadataOutput(
-            _ output: AVCaptureMetadataOutput,
-            didOutput metadataObjects: [AVMetadataObject],
-            from connection: AVCaptureConnection
-        ) {
-            guard !done else { return }
-            guard let object = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
-                  object.type == .qr, let text = object.stringValue, !text.isEmpty else { return }
-            done = true
-            onCode(text)
-        }
-    }
-
-    final class PreviewView: UIView {
-        let previewLayer = AVCaptureVideoPreviewLayer()
-        var session: AVCaptureSession?
-
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            previewLayer.frame = bounds
-            previewLayer.videoGravity = .resizeAspectFill
-            layer.addSublayer(previewLayer)
-        }
-
-        required init?(coder: NSCoder) {
-            fatalError("init(coder:) is not used")
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            previewLayer.frame = bounds
-        }
-    }
-}
-
-// Talks to the Opus Shell server for pairing.
 enum PairClaimer {
-    private static let session: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 12
-        config.timeoutIntervalForResource = 20
-        return URLSession(configuration: config)
-    }()
-
-    struct ClaimBody: Encodable {
-        let code: String
-        let deviceName: String
-        let platform: String
-    }
-
-    struct ClaimReply: Decodable {
-        struct Device: Decodable { let id: String; let name: String }
-        let token: String
-        let device: Device
-    }
-
-    struct ApiError: Decodable {
-        struct Inner: Decodable { let code: String; let message: String }
-        let error: Inner
-    }
-
-    static func claim(base: String, code: String, deviceName: String) async throws -> String {
-        guard let url = URL(string: base + "/api/pair/claim") else {
-            throw PairError.failed("The server address is not valid.")
+    static func claim(server: String, code: String, completion: @escaping (Result<PairClaim, String>) -> Void) {
+        guard let url = URL(string: server + "/api/pair/claim") else {
+            completion(.failure("The server address in the QR code is not valid."))
+            return
         }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.httpBody = try JSONEncoder().encode(ClaimBody(code: code, deviceName: deviceName, platform: "ios"))
-        do {
-            let (data, response) = try await session.data(for: req)
-            guard let http = response as? HTTPURLResponse else {
-                throw PairError.failed("The server did not answer correctly.")
+        req.timeoutInterval = 15
+        let body: [String: Any] = ["code": code, "deviceName": UIDevice.current.name]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        URLSession.shared.dataTask(with: req) { data, response, error in
+            if let error {
+                let timedOut = (error as NSError).code == NSURLErrorTimedOut
+                let message = timedOut
+                    ? "The server did not answer in time."
+                    : "Could not reach the server at \(server). Check that the iPhone is on the same network as the computer."
+                completion(.failure(message))
+                return
             }
-            if http.statusCode == 200 {
-                let reply = try JSONDecoder().decode(ClaimReply.self, from: data)
-                return reply.token
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let token = (json?["token"] as? String) ?? ""
+            if status == 200 && !token.isEmpty {
+                completion(.success(PairClaim(token: token)))
+                return
             }
-            if let apiError = try? JSONDecoder().decode(ApiError.self, from: data) {
-                switch apiError.error.code {
-                case "INVALID_CODE":
-                    throw PairError.failed("The pairing code is wrong or has expired. Run `opus-shell pair` on the computer again to get a new code.")
-                case "RATE_LIMITED":
-                    throw PairError.failed("Too many wrong codes. Wait 10 minutes and try again.")
-                default:
-                    throw PairError.failed(apiError.error.message)
+            let message = ((json?["error"] as? [String: Any])?["message"] as? String)
+                ?? "The server refused the pairing (HTTP \(status))."
+            completion(.failure(message))
+        }.resume()
+    }
+}
+
+struct PairScannerSheet: View {
+    let onCancel: () -> Void
+    let onPaired: (PairCode, String) -> Void
+
+    @State private var status = "Point the camera at the QR code on your computer."
+    @State private var busy = false
+    @State private var errorText: String?
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                QRScannerView(
+                    onFound: { text in handle(text) },
+                    onError: { message in errorText = message }
+                )
+                .ignoresSafeArea()
+                VStack(spacing: 12) {
+                    Spacer()
+                    Text(errorText ?? status)
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(errorText == nil ? Color.white : Color.red)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 12))
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 24)
                 }
             }
-            throw PairError.failed("The server refused the pairing (HTTP \(http.statusCode)).")
-        } catch let err as PairError {
-            throw err
-        } catch {
-            throw PairError.failed("Could not reach the server at \(base). Check the address and that the phone is on the same network.")
+            .navigationTitle("Scan pairing QR code")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { onCancel() }
+                }
+            }
         }
     }
 
-    // Checks that the server answers and is an Opus Shell server.
-    static func checkHealth(base: String) async -> Result<Void, Error> {
-        guard let url = URL(string: base + "/api/health") else {
-            return .failure(PairError.failed("The server address is not valid."))
+    private func handle(_ text: String) {
+        if busy { return }
+        guard let pair = parsePairCode(text) else {
+            errorText = "That QR code is not an Opus Shell pairing code."
+            return
         }
-        var req = URLRequest(url: url)
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        do {
-            let (data, response) = try await session.data(for: req)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-                return .failure(PairError.failed("The server did not answer correctly."))
+        busy = true
+        errorText = nil
+        status = "Pairing with \(pair.server)…"
+        PairClaimer.claim(server: pair.server, code: pair.code) { result in
+            DispatchQueue.main.async {
+                busy = false
+                switch result {
+                case .success(let claim):
+                    onPaired(pair, claim.token)
+                case .failure(let message):
+                    errorText = message
+                }
             }
-            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  json["ok"] as? Bool == true else {
-                return .failure(PairError.failed("That address is not an Opus Shell server."))
+        }
+    }
+}
+
+struct QRScannerView: UIViewControllerRepresentable {
+    let onFound: (String) -> Void
+    let onError: (String) -> Void
+
+    func makeUIViewController(context: Context) -> QRScannerController {
+        let controller = QRScannerController()
+        controller.onFound = onFound
+        controller.onError = onError
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: QRScannerController, context: Context) {}
+}
+
+final class QRScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+    var onFound: ((String) -> Void)?
+    var onError: ((String) -> Void)?
+
+    private let session = AVCaptureSession()
+    private var previewLayer: AVCaptureVideoPreviewLayer?
+    private var handled = false
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            setUpCamera()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                DispatchQueue.main.async {
+                    if granted {
+                        self?.setUpCamera()
+                    } else {
+                        self?.onError?("Camera access is off. Turn it on in Settings, or enter the server address by hand.")
+                    }
+                }
             }
-            return .success(())
-        } catch {
-            return .failure(PairError.failed("Could not reach the server at \(base). Check the address and that the phone is on the same network."))
+        default:
+            onError?("Camera access is off. Turn it on in Settings, or enter the server address by hand.")
         }
     }
 
-    // After pairing, checks that the saved token works on the server.
-    static func checkToken(base: String, token: String) async -> Result<Void, Error> {
-        guard let url = URL(string: base + "/api/settings") else {
-            return .failure(PairError.failed("The server address is not valid."))
+    private func setUpCamera() {
+        guard let device = AVCaptureDevice.default(for: .video),
+              let input = try? AVCaptureDeviceInput(device: device),
+              session.canAddInput(input) else {
+            onError?("This device has no camera. Enter the server address by hand.")
+            return
         }
-        var req = URLRequest(url: url)
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue(token, forHTTPHeaderField: "X-Opus-Token")
-        do {
-            let (_, response) = try await session.data(for: req)
-            guard let http = response as? HTTPURLResponse else {
-                return .failure(PairError.failed("The server did not answer correctly."))
+        session.beginConfiguration()
+        session.addInput(input)
+        let output = AVCaptureMetadataOutput()
+        if session.canAddOutput(output) {
+            session.addOutput(output)
+            output.setMetadataObjectsDelegate(self, queue: .main)
+            if output.availableMetadataObjectTypes.contains(.qr) {
+                output.metadataObjectTypes = [.qr]
             }
-            if http.statusCode == 200 { return .success(()) }
-            return .failure(PairError.failed("The server did not accept the device token (HTTP \(http.statusCode))."))
-        } catch {
-            return .failure(PairError.failed("Could not reach the server to check the pairing."))
         }
+        session.commitConfiguration()
+
+        let layer = AVCaptureVideoPreviewLayer(session: session)
+        layer.videoGravity = .resizeAspectFill
+        layer.frame = view.bounds
+        view.layer.addSublayer(layer)
+        previewLayer = layer
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            self?.session.startRunning()
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        previewLayer?.frame = view.bounds
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        stopSession()
+    }
+
+    private func stopSession() {
+        guard session.isRunning else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            self?.session.stopRunning()
+        }
+    }
+
+    func metadataOutput(
+        _ output: AVCaptureMetadataOutput,
+        didOutput metadataObjects: [AVMetadataObject],
+        from connection: AVCaptureConnection
+    ) {
+        guard !handled else { return }
+        guard let object = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
+              object.type == .qr,
+              let text = object.stringValue else { return }
+        handled = true
+        stopSession()
+        onFound?(text)
     }
 }
