@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp, type StaticAsset } from '../../server/src/app';
+import { withPairing } from '../../server/src/pair';
 import { APP_VERSION } from '../../server/src/version';
 import { EMBEDDED_ASSETS } from '../.build/embedded-assets';
 import { runOpenRouterLogin } from './openrouter-oauth';
@@ -81,7 +82,11 @@ for (const [key, value] of Object.entries(EMBEDDED_ASSETS)) {
 }
 
 const opusApp = createApp({ dataDir, staticAssets });
-const server = http.createServer(opusApp.handler);
+// The app listens on all network interfaces so a phone on the same network can
+// pair with a QR code. Requests from other computers need a paired device token;
+// the app window uses 127.0.0.1, which is always allowed.
+const pairing = withPairing(opusApp.handler, { dataDir, requirePair: true });
+const server = http.createServer(pairing.handler);
 
 let mainWindow: BrowserWindow | null = null;
 let appUrl = '';
@@ -114,7 +119,7 @@ function listen(port: number): Promise<boolean> {
     };
     server.once('error', onError);
     server.once('listening', onListening);
-    server.listen(port, '127.0.0.1');
+    server.listen(port, '0.0.0.0');
   });
 }
 
@@ -386,6 +391,13 @@ async function start(): Promise<void> {
   console.log(`[opus-shell] desktop app running at ${appUrl}`);
   console.log(`[opus-shell] data dir: ${dataDir}`);
   console.log(`[opus-shell] remote server: ${remoteUrl || 'not set (using local)'}`);
+  for (const addresses of Object.values(os.networkInterfaces())) {
+    for (const info of addresses ?? []) {
+      if (info.family === 'IPv4' && !info.internal) {
+        console.log(`[opus-shell] pair a phone: opus-shell pair --remote http://${info.address}:${port}`);
+      }
+    }
+  }
 }
 
 const gotLock = app.requestSingleInstanceLock();
