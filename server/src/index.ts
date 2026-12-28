@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createApp } from './app';
+import { withPairing } from './pair';
 
 function findStaticDir(): string | null {
   if (process.env.OPUS_STATIC_DIR) return path.resolve(process.env.OPUS_STATIC_DIR);
@@ -25,7 +26,11 @@ const dataDir = process.env.OPUS_DATA_DIR
 const staticDir = findStaticDir();
 
 const app = createApp({ dataDir, staticDir });
-const server = http.createServer(app.handler);
+// Pairing: once a phone is paired, requests from other computers need its token.
+// Set OPUS_PAIR_AUTH=1 to require a token for other computers from the start.
+const pairAuth = process.env.OPUS_PAIR_AUTH === '1' || process.env.OPUS_PAIR_AUTH === 'true';
+const pairing = withPairing(app.handler, { dataDir, requirePair: pairAuth });
+const server = http.createServer(pairing.handler);
 
 server.on('error', (err: NodeJS.ErrnoException) => {
   if (err.code === 'EADDRINUSE') {
