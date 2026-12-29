@@ -13,6 +13,29 @@ export interface Attachment {
   kind: AttachmentKind;
 }
 
+export interface TokenUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  estimated?: boolean;
+}
+
+export interface ToolStep {
+  name: string;
+  args: string;
+  ok: boolean;
+  output: string;
+  durationMs?: number;
+}
+
+export interface UsageSummary {
+  requests: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  estimatedRequests: number;
+}
+
 export interface Message {
   id: string;
   conversationId: string;
@@ -22,6 +45,8 @@ export interface Message {
   status?: MessageStatus | string;
   error?: string | null;
   attachments?: Attachment[];
+  usage?: TokenUsage | null;
+  tools?: ToolStep[];
   createdAt: number | string;
   model?: string | null;
   /** Local only: the send failed before the server saved the user message. */
@@ -143,6 +168,8 @@ export interface Settings {
   reasoning: ReasoningLevel;
   theme: ThemeChoice;
   memoryEnabled: boolean;
+  pcAccess: boolean;
+  pcWorkspace: string;
   hasKeys: Record<string, boolean>;
 }
 
@@ -157,6 +184,8 @@ export interface SettingsPatch {
   reasoning?: ReasoningLevel;
   theme?: ThemeChoice;
   memoryEnabled?: boolean;
+  pcAccess?: boolean;
+  pcWorkspace?: string;
 }
 
 export type KeyName = 'openrouter' | 'groq' | 'gemini' | 'custom';

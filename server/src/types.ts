@@ -16,6 +16,30 @@ export interface AttachmentMeta {
   createdAt: number;
 }
 
+export interface TokenUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  /** True when the provider did not report usage and the count is an estimate. */
+  estimated?: boolean;
+}
+
+export interface ToolStep {
+  name: string;
+  args: string;
+  ok: boolean;
+  output: string;
+  durationMs?: number;
+}
+
+export interface UsageSummary {
+  requests: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  estimatedRequests: number;
+}
+
 export interface MessageRecord {
   id: string;
   conversationId: string;
@@ -27,6 +51,8 @@ export interface MessageRecord {
   model: string | null;
   provider: ProviderId | null;
   attachments: AttachmentMeta[];
+  usage: TokenUsage | null;
+  tools: ToolStep[];
   createdAt: number;
 }
 
@@ -71,6 +97,10 @@ export interface StoredSettings {
   reasoning: ReasoningEffort;
   theme: ThemeSetting;
   memoryEnabled: boolean;
+  /** Let the AI use tools on the computer that runs the server. Off by default. */
+  pcAccess: boolean;
+  /** Folder on the server computer that PC tools may use. */
+  pcWorkspace: string;
 }
 
 export interface PublicApiKeyState {
