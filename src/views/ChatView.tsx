@@ -3,6 +3,7 @@ import type { Attachment, Conversation, Message, Project, Settings, Status } fro
 import Composer from '../components/Composer';
 import MessageItem from '../components/MessageItem';
 import { EditIcon, MenuIcon, SparkIcon } from '../components/Icons';
+import { formatTokens } from '../format';
 
 interface ChatViewProps {
   conversation: Conversation | null;
@@ -121,6 +122,11 @@ export default function ChatView({
 
   const providerName = status?.providers?.find((p) => p.id === status.provider)?.name || status?.provider || '';
 
+  const totalTokens = useMemo(
+    () => messages.reduce((sum, m) => sum + (m.usage?.totalTokens || 0), 0),
+    [messages],
+  );
+
   return (
     <div className="chat">
       <header className="chat-header">
@@ -149,6 +155,11 @@ export default function ChatView({
           )}
           <div className="chat-sub">
             {project && <span className="project-tag">{project.name}</span>}
+            {totalTokens > 0 && (
+              <span className="token-tag" title="Token usage of this chat (reported by the provider, or estimated)">
+                {formatTokens(totalTokens)} tokens
+              </span>
+            )}
             {conversation && projects.length > 0 && (
               <select
                 className="project-select"

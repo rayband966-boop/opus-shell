@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Message } from '../types';
 import { attachmentUrl } from '../api';
+import { formatTokens } from '../format';
 import Markdown from './Markdown';
 import { AlertIcon, CheckIcon, ChevronRightIcon, CopyIcon, OpusMark, RefreshIcon } from './Icons';
 
@@ -8,6 +9,17 @@ interface MessageItemProps {
   message: Message;
   streaming: boolean;
   onRetry: () => void;
+}
+
+const TOOL_LABELS: Record<string, string> = {
+  list_files: 'List files',
+  read_file: 'Read file',
+  write_file: 'Write file',
+  run_command: 'Run command',
+};
+
+function toolLabel(name: string): string {
+  return TOOL_LABELS[name] || name;
 }
 
 function AttachmentChips({ message }: { message: Message }) {
@@ -93,6 +105,22 @@ export default function MessageItem({ message, streaming, onRetry }: MessageItem
           </div>
         )}
 
+        {message.tools && message.tools.length > 0 && (
+          <div className="pc-steps">
+            <div className="pc-steps-title">PC steps ({message.tools.length})</div>
+            {message.tools.map((t, i) => (
+              <details key={`${t.name}-${i}`} className="pc-step">
+                <summary>
+                  <span className={`pc-step-dot ${t.ok ? 'ok' : 'fail'}`} />
+                  <span className="pc-step-name">{toolLabel(t.name)}</span>
+                  <span className="pc-step-args">{t.args}</span>
+                </summary>
+                <pre className="pc-step-output">{t.output || '(no output)'}</pre>
+              </details>
+            ))}
+          </div>
+        )}
+
         {content && (
           <div className="assistant-content">
             <Markdown text={content} />
@@ -138,6 +166,20 @@ export default function MessageItem({ message, streaming, onRetry }: MessageItem
               <span>{copied ? 'Copied' : 'Copy'}</span>
             </button>
             {message.model && <span className="msg-model">{message.model}</span>}
+            {message.usage && message.usage.totalTokens > 0 && (
+              <span
+                className="msg-model"
+                title={
+                  message.usage.estimated
+                    ? 'The provider did not report token usage. This is an estimate (about 4 characters per token).'
+                    : 'Token usage reported by the provider'
+                }
+              >
+                {message.usage.estimated ? '~' : ''}
+                {formatTokens(message.usage.promptTokens)} in · {formatTokens(message.usage.completionTokens)} out ·{' '}
+                {formatTokens(message.usage.totalTokens)} tokens
+              </span>
+            )}
           </div>
         )}
       </div>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getAppInfo, getModels } from '../api';
-import type { AppInfo, DesktopServerConfig, KeyName, ProviderMeta, ReasoningLevel, Settings, SettingsPatch, Status, ThemeChoice } from '../types';
+import { getAppInfo, getModels, getUsage } from '../api';
+import type { AppInfo, DesktopServerConfig, KeyName, ProviderMeta, ReasoningLevel, Settings, SettingsPatch, Status, ThemeChoice, UsageSummary } from '../types';
+import { formatTokens } from '../format';
 import { toast } from '../components/toast';
 import { AlertIcon, CheckIcon, MenuIcon, MonitorIcon, MoonIcon, SunIcon } from '../components/Icons';
 
@@ -97,7 +98,10 @@ export default function SettingsView({
   const [temperature, setTemperature] = useState(settings.temperature);
   const [reasoning, setReasoning] = useState<ReasoningLevel>(settings.reasoning);
   const [memoryEnabled, setMemoryEnabled] = useState(settings.memoryEnabled);
+  const [pcAccess, setPcAccess] = useState(settings.pcAccess);
+  const [pcWorkspace, setPcWorkspace] = useState(settings.pcWorkspace);
   const [theme, setTheme] = useState<ThemeChoice>(settings.theme);
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [keyInputs, setKeyInputs] = useState<Record<KeyName, string>>({
     openrouter: '',
     groq: '',
@@ -202,8 +206,24 @@ export default function SettingsView({
     setTemperature(settings.temperature);
     setReasoning(settings.reasoning);
     setMemoryEnabled(settings.memoryEnabled);
+    setPcAccess(settings.pcAccess);
+    setPcWorkspace(settings.pcWorkspace);
     setTheme(settings.theme);
   }, [settings]);
+
+  useEffect(() => {
+    let alive = true;
+    getUsage()
+      .then((u) => {
+        if (alive) setUsage(u);
+      })
+      .catch(() => {
+        if (alive) setUsage(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const dirty = useMemo(() => {
     return (
@@ -215,10 +235,12 @@ export default function SettingsView({
       temperature !== settings.temperature ||
       reasoning !== settings.reasoning ||
       memoryEnabled !== settings.memoryEnabled ||
+      pcAccess !== settings.pcAccess ||
+      pcWorkspace.trim() !== settings.pcWorkspace ||
       theme !== settings.theme ||
       (Object.keys(keyInputs) as KeyName[]).some((k) => keyInputs[k].trim().length > 0)
     );
-  }, [provider, fallbackProvider, ollamaUrl, customBaseUrl, systemPrompt, temperature, reasoning, memoryEnabled, theme, keyInputs, settings]);
+  }, [provider, fallbackProvider, ollamaUrl, customBaseUrl, systemPrompt, temperature, reasoning, memoryEnabled, pcAccess, pcWorkspace, theme, keyInputs, settings]);
 
   const buildPatch = (): SettingsPatch => ({
     provider,
@@ -229,6 +251,8 @@ export default function SettingsView({
     temperature,
     reasoning,
     memoryEnabled,
+    pcAccess,
+    pcWorkspace: pcWorkspace.trim(),
     theme,
   });
 
@@ -342,7 +366,7 @@ export default function SettingsView({
         <section className="card">
           <div className="card-head">
             <h2>Appearance</h2>
-            <p>Warm neutrals, by design. Your choice is saved on this device and on the server.</p>
+            <p>Light is warm neutral. Dark is true black. Your choice is saved on this device and on the server.</p>
           </div>
           <div className="segmented" role="radiogroup" aria-label="Theme">
             {themeOptions.map((o) => (
@@ -528,6 +552,87 @@ export default function SettingsView({
             <AlertIcon size={14} /> The server handles chats, projects, memory and settings. It is not an AI
             server. For AI replies, connect an AI provider below (for example Ollama, or a free key).
           </div>
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <h2>PC access (like OpenCode)</h2>
+            <p>
+              Turn this on to let the AI use the computer that runs this server: list and read files, write files,
+              and run commands inside one workspace folder. Off by default.
+            </p>
+          </div>
+          <div className="row switch-row">
+            <div>
+              <div className="row-title">Let the AI use this PC</div>
+              <div className="hint">
+                The AI can call list_files, read_file, write_file and run_command. Each step is shown in the chat with
+                its output. Works with OpenRouter, Groq, Google Gemini, custom endpoints and Ollama.
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={pcAccess}
+              aria-label="Let the AI use this PC"
+              className={`switch${pcAccess ? ' on' : ''}`}
+              onClick={() => setPcAccess((v) => !v)}
+            >
+              <span className="switch-knob" />
+            </button>
+          </div>
+          <label className="field">
+            <span>Workspace folder</span>
+            <input
+              className="input"
+              type="text"
+              value={pcWorkspace}
+              onChange={(e) => setPcWorkspace(e.target.value)}
+              placeholder={navigator.platform.toLowerCase().includes('win') ? 'C:\\Users\\you\\project' : '/home/you/project'}
+              spellCheck={false}
+            />
+            <span className="hint">
+              Full path of the folder on the computer that runs this server. The AI cannot touch files outside this
+              folder. Commands run in this folder. Save changes to apply.
+              {pcAccess && !pcWorkspace.trim() && ' PC access stays off until you add a folder.'}
+            </span>
+          </label>
+          <div className="provider-reason">
+            <AlertIcon size={14} /> PC tools run on the server computer with your user rights. Check the PC steps in
+            the chat. A paired phone can also start them, so only pair devices you trust.
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <h2>Phone to computer (remote server)</h2>
+            <p>Use the iPhone app as a remote control for the PC that runs Opus Shell, like OpenCode on your phone.</p>
+          </div>
+          <ol className="guide-steps">
+            <li>Start the Opus Shell desktop app on the PC and keep it open. It listens on your local network (port 3000 or the next free port).</li>
+            <li>
+              On the PC, open a terminal in the Opus Shell folder and run{' '}
+              <code>opus-shell pair --remote http://&lt;PC-address&gt;:3000</code>. Use the PC address on your Wi-Fi,
+              for example <code>http://192.168.1.20:3000</code>.
+            </li>
+            <li>In the iPhone app, scan the QR code (or type the address and the 6-letter code from the terminal).</li>
+            <li>To let the phone ask the AI to change files or run commands on the PC, turn on PC access above and set the workspace folder.</li>
+            <li>
+              For use over the internet, put the server behind HTTPS (Caddy, nginx or Cloudflare Tunnel) and give the
+              HTTPS address to <code>--remote</code>.
+            </li>
+          </ol>
+          <p className="hint">
+            Only paired devices can send requests. The full guide is in{' '}
+            <a
+              href="https://github.com/rayband966-boop/opus-shell/blob/main/docs/PHONE-TO-PC.md"
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              docs/PHONE-TO-PC.md
+            </a>
+            .
+          </p>
         </section>
 
         <section className="card">
@@ -817,6 +922,43 @@ export default function SettingsView({
               <span className="switch-knob" />
             </button>
           </div>
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <h2>Token usage</h2>
+            <p>How many tokens the AI has used on this server. Each reply also shows its own count.</p>
+          </div>
+          {usage && usage.requests > 0 ? (
+            <>
+              <div className="usage-grid">
+                <div className="usage-item">
+                  <span className="usage-value">{formatTokens(usage.totalTokens)}</span>
+                  <span className="usage-label">Total tokens</span>
+                </div>
+                <div className="usage-item">
+                  <span className="usage-value">{formatTokens(usage.promptTokens)}</span>
+                  <span className="usage-label">Input tokens</span>
+                </div>
+                <div className="usage-item">
+                  <span className="usage-value">{formatTokens(usage.completionTokens)}</span>
+                  <span className="usage-label">Output tokens</span>
+                </div>
+                <div className="usage-item">
+                  <span className="usage-value">{usage.requests}</span>
+                  <span className="usage-label">Replies</span>
+                </div>
+              </div>
+              {usage.estimatedRequests > 0 && (
+                <p className="hint">
+                  {usage.estimatedRequests} of {usage.requests} replies did not get token counts from the provider.
+                  Those counts are estimates (about 4 characters per token) and start with ~.
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="hint">No token usage recorded yet. Send a chat message and the count appears here.</p>
+          )}
         </section>
       </div>
     </div>
