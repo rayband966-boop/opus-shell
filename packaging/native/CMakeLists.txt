@@ -1,1 +1,25 @@
-PLACEHOLDER
+cmake_minimum_required(VERSION 3.16)
+project(opus_shell_desktop LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(WIN32)
+  # The webview header (downloaded by scripts/build-native.mjs) has a built-in WebView2 loader.
+  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../desktop/icon.ico ${CMAKE_CURRENT_BINARY_DIR}/icon.ico COPYONLY)
+  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/opus-shell.rc "1 ICON \"icon.ico\"\n")
+  add_executable(OpusShell WIN32 main.cpp ${CMAKE_CURRENT_BINARY_DIR}/opus-shell.rc)
+  target_compile_definitions(OpusShell PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+  target_link_libraries(OpusShell PRIVATE user32 ole32 advapi32 shell32 shlwapi version gdi32 dwmapi)
+  target_compile_options(OpusShell PRIVATE /O2 /EHsc)
+else()
+  add_executable(OpusShell main.cpp)
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk+-3.0)
+  pkg_check_modules(WEBKIT REQUIRED IMPORTED_TARGET webkit2gtk-4.1)
+  target_link_libraries(OpusShell PRIVATE PkgConfig::GTK PkgConfig::WEBKIT dl pthread)
+  target_compile_options(OpusShell PRIVATE -O2 -Wall -Wextra)
+endif()
+
+target_include_directories(OpusShell PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/.build)
