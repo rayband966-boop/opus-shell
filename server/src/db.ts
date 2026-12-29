@@ -1,9 +1,4 @@
-import { DatabaseSync } from 'node:sqlite';
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import type {
-  AttachmentKind,
   AttachmentMeta,
   ConversationRecord,
   MemoryRecord,
@@ -12,113 +7,15 @@ import type {
   MessageStatus,
   ProjectRecord,
   StoredSettings,
+  TokenUsage,
+  ToolStep,
+  UsageSummary,
 } from './types';
 import { DEFAULT_SETTINGS } from './providers';
+import { StoreBase } from './store-base';
+import type { Row } from './store-base';
 
-type Row = Record<string, any>;
-
-const MAX_TEXT_CHARS = 200_000;
-
-const TEXT_EXTENSIONS = new Set([
-  'txt', 'md', 'markdown', 'json', 'jsonl', 'csv', 'tsv', 'log', 'xml', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf',
-  'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'py', 'java', 'kt', 'c', 'h', 'cpp', 'hpp', 'cs', 'go', 'rs', 'rb', 'php',
-  'css', 'scss', 'less', 'html', 'htm', 'svg', 'sh', 'bash', 'zsh', 'ps1', 'bat', 'sql', 'lua', 'r', 'swift', 'dart',
-  'gradle', 'properties', 'gitignore', 'env.example', 'dockerfile', 'makefile',
-]);
-
-const IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp']);
-
-export function classifyAttachment(filename: string, mime: string): AttachmentKind {
-  const m = (mime || '').toLowerCase();
-  const ext = path.extname(filename).toLowerCase().replace(/^\./, '');
-  if (IMAGE_MIMES.has(m)) return 'image';
-  if (m.startsWith('text/') || /json|xml|yaml|javascript|typescript|x-sh|x-python|sql|csv|x-latex/.test(m)) {
-    if (m === 'text/csv' || m.startsWith('text/') || /json|xml|yaml|javascript|typescript|x-sh/.test(m)) return 'text';
-  }
-  if (TEXT_EXTENSIONS.has(ext)) return 'text';
-  if (!m && ['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext)) return 'image';
-  return 'binary';
-}
-
-function baseName(name: string): string {
-  const cleaned = (name || 'file').replace(/\\/g, '/').split('/').pop() || 'file';
-  return cleaned.replace(/[\u0000-\u001f]/g, '').slice(0, 180) || 'file';
-}
-
-export class Store {
-  db: DatabaseSync;
-  uploadDir: string;
-
-  constructor(dbFile: string, uploadDir: string) {
-    fs.mkdirSync(path.dirname(dbFile), { recursive: true });
-    fs.mkdirSync(uploadDir, { recursive: true });
-    this.uploadDir = uploadDir;
-    this.db = new DatabaseSync(dbFile);
-    this.db.exec('PRAGMA journal_mode = WAL;');
-    this.db.exec('PRAGMA foreign_keys = ON;');
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS projects (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        description TEXT NOT NULL DEFAULT '',
-        instructions TEXT NOT NULL DEFAULT '',
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS conversations (
-        id TEXT PRIMARY KEY,
-        title TEXT NOT NULL,
-        project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS messages (
-        id TEXT PRIMARY KEY,
-        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-        role TEXT NOT NULL,
-        content TEXT NOT NULL DEFAULT '',
-        reasoning TEXT NOT NULL DEFAULT '',
-        status TEXT NOT NULL DEFAULT 'complete',
-        error TEXT,
-        model TEXT,
-        provider TEXT,
-        attachments TEXT NOT NULL DEFAULT '[]',
-        created_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS memories (
-        id TEXT PRIMARY KEY,
-        content TEXT NOT NULL,
-        enabled INTEGER NOT NULL DEFAULT 1,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS attachments (
-        id TEXT PRIMARY KEY,
-        conversation_id TEXT,
-        filename TEXT NOT NULL,
-        mime TEXT NOT NULL,
-        size INTEGER NOT NULL,
-        kind TEXT NOT NULL,
-        text_content TEXT,
-        created_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS settings (
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id);
-      CREATE INDEX IF NOT EXISTS idx_conversations_project ON conversations(project_id);
-    `);
-  }
-
-  close(): void {
-    try {
-      this.db.close();
-    } catch {
-      // already closed
-    }
-  }
-
+export class Store extends StoreBase {
   // ---------------------------------------------------------------- settings
   getStoredSettings(): StoredSettings {
     const row = this.db.prepare("SELECT value FROM settings WHERE key = 'app'").get() as { value: string } | undefined;
@@ -153,7 +50,7 @@ export class Store {
       updatedAt: row.updated_at,
       ...(row.message_count !== undefined ? { messageCount: Number(row.message_count) } : {}),
       ...(row.last_content !== undefined
-        ? { lastMessagePreview: row.last_content ? String(row.last_content).replace(/\s+/g, ' ').trim().slice(0, 140) : null }
+        ? { lastMessagePreview: row.last_content === null ? null : String(row.last_content) }
         : {}),
     };
   }
@@ -236,32 +133,6 @@ export class Store {
   }
 
   // ---------------------------------------------------------------- messages
-  private getAttachmentMetas(ids: string[]): AttachmentMeta[] {
-    const out: AttachmentMeta[] = [];
-    const stmt = this.db.prepare('SELECT id, filename, mime, size, kind, text_content, created_at FROM attachments WHERE id = ?');
-    for (const id of ids) {
-      const row = stmt.get(id) as Row | undefined;
-      if (row) out.push(this.metaFromRow(row));
-    }
-    return out;
-  }
-
-  private metaFromRow(row: Row): AttachmentMeta {
-    const kind = row.kind as AttachmentKind;
-    const meta: AttachmentMeta = {
-      id: row.id,
-      filename: row.filename,
-      mime: row.mime,
-      size: Number(row.size),
-      kind,
-      createdAt: Number(row.created_at),
-    };
-    if (kind === 'text' && typeof row.text_content === 'string') {
-      meta.preview = row.text_content.slice(0, 120);
-    }
-    return meta;
-  }
-
   private messageFromRow(row: Row): MessageRecord {
     let attachmentIds: string[] = [];
     try {
@@ -269,6 +140,13 @@ export class Store {
       if (Array.isArray(parsed)) attachmentIds = parsed.filter((x) => typeof x === 'string');
     } catch {
       attachmentIds = [];
+    }
+    let tools: ToolStep[] = [];
+    try {
+      const parsed = JSON.parse(row.tools || '[]');
+      if (Array.isArray(parsed)) tools = parsed;
+    } catch {
+      tools = [];
     }
     return {
       id: row.id,
@@ -281,6 +159,13 @@ export class Store {
       model: row.model ?? null,
       provider: (row.provider as MessageRecord['provider']) ?? null,
       attachments: this.getAttachmentMetas(attachmentIds),
+      usage: {
+        promptTokens: Number(row.prompt_tokens ?? 0),
+        completionTokens: Number(row.completion_tokens ?? 0),
+        totalTokens: Number(row.total_tokens ?? 0),
+        estimated: Number(row.usage_estimated ?? 0) === 1,
+      },
+      tools,
       createdAt: Number(row.created_at),
     };
   }
@@ -347,6 +232,8 @@ export class Store {
       error?: string | null;
       model?: string | null;
       provider?: MessageRecord['provider'];
+      usage?: TokenUsage | null;
+      tools?: ToolStep[];
     },
   ): MessageRecord | null {
     const current = this.getMessage(id);
@@ -358,10 +245,25 @@ export class Store {
       error: patch.error === undefined ? current.error : patch.error,
       model: patch.model === undefined ? current.model : patch.model,
       provider: patch.provider === undefined ? current.provider : patch.provider,
+      usage: patch.usage === undefined ? current.usage : patch.usage,
+      tools: patch.tools === undefined ? (current.tools ?? []) : patch.tools,
     };
     this.db
-      .prepare('UPDATE messages SET content = ?, reasoning = ?, status = ?, error = ?, model = ?, provider = ? WHERE id = ?')
-      .run(next.content, next.reasoning, next.status, next.error, next.model, next.provider, id);
+      .prepare('UPDATE messages SET content = ?, reasoning = ?, status = ?, error = ?, model = ?, provider = ?, prompt_tokens = ?, completion_tokens = ?, total_tokens = ?, usage_estimated = ?, tools = ? WHERE id = ?')
+      .run(
+        next.content,
+        next.reasoning,
+        next.status,
+        next.error,
+        next.model,
+        next.provider,
+        next.usage?.promptTokens ?? 0,
+        next.usage?.completionTokens ?? 0,
+        next.usage?.totalTokens ?? 0,
+        next.usage?.estimated ? 1 : 0,
+        JSON.stringify(next.tools ?? []),
+        id,
+      );
     return this.getMessage(id);
   }
 
@@ -389,6 +291,21 @@ export class Store {
     return Number(result.changes);
   }
 
+  getUsageSummary(): UsageSummary {
+    const row = this.db
+      .prepare(
+        "SELECT COUNT(*) AS requests, COALESCE(SUM(prompt_tokens), 0) AS promptTokens, COALESCE(SUM(completion_tokens), 0) AS completionTokens, COALESCE(SUM(total_tokens), 0) AS totalTokens, COALESCE(SUM(usage_estimated), 0) AS estimatedRequests FROM messages WHERE role = 'assistant'",
+      )
+      .get() as Row | undefined;
+    return {
+      requests: Number(row?.requests ?? 0),
+      promptTokens: Number(row?.promptTokens ?? 0),
+      completionTokens: Number(row?.completionTokens ?? 0),
+      totalTokens: Number(row?.totalTokens ?? 0),
+      estimatedRequests: Number(row?.estimatedRequests ?? 0),
+    };
+  }
+
   // ---------------------------------------------------------------- projects
   private projectFromRow(row: Row): ProjectRecord {
     return {
@@ -398,27 +315,16 @@ export class Store {
       instructions: row.instructions ?? '',
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
-      ...(row.conversation_count !== undefined ? { conversationCount: Number(row.conversation_count) } : {}),
     };
   }
 
   listProjects(): ProjectRecord[] {
-    const rows = this.db
-      .prepare(
-        `SELECT p.*, (SELECT COUNT(*) FROM conversations c WHERE c.project_id = p.id) AS conversation_count
-         FROM projects p ORDER BY p.updated_at DESC`,
-      )
-      .all() as Row[];
+    const rows = this.db.prepare('SELECT * FROM projects ORDER BY updated_at DESC').all() as Row[];
     return rows.map((r) => this.projectFromRow(r));
   }
 
   getProject(id: string): ProjectRecord | null {
-    const row = this.db
-      .prepare(
-        `SELECT p.*, (SELECT COUNT(*) FROM conversations c WHERE c.project_id = p.id) AS conversation_count
-         FROM projects p WHERE p.id = ?`,
-      )
-      .get(id) as Row | undefined;
+    const row = this.db.prepare('SELECT * FROM projects WHERE id = ?').get(id) as Row | undefined;
     return row ? this.projectFromRow(row) : null;
   }
 
@@ -427,23 +333,25 @@ export class Store {
     const now = Date.now();
     this.db
       .prepare('INSERT INTO projects (id, name, description, instructions, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(id, input.name.trim().slice(0, 120), (input.description ?? '').trim().slice(0, 2000), (input.instructions ?? '').trim().slice(0, 20000), now, now);
+      .run(id, input.name.trim().slice(0, 120) || 'Untitled project', input.description ?? '', input.instructions ?? '', now, now);
     return this.getProject(id) as ProjectRecord;
   }
 
   updateProject(id: string, patch: { name?: string; description?: string; instructions?: string }): ProjectRecord | null {
     const current = this.getProject(id);
     if (!current) return null;
-    const name = patch.name !== undefined ? String(patch.name).trim().slice(0, 120) || current.name : current.name;
-    const description = patch.description !== undefined ? String(patch.description).trim().slice(0, 2000) : current.description;
-    const instructions = patch.instructions !== undefined ? String(patch.instructions).trim().slice(0, 20000) : current.instructions;
+    const name = patch.name !== undefined ? String(patch.name).trim().slice(0, 120) || 'Untitled project' : current.name;
+    const description = patch.description !== undefined ? String(patch.description) : current.description;
+    const instructions = patch.instructions !== undefined ? String(patch.instructions) : current.instructions;
+    const now = Date.now();
     this.db
       .prepare('UPDATE projects SET name = ?, description = ?, instructions = ?, updated_at = ? WHERE id = ?')
-      .run(name, description, instructions, Date.now(), id);
+      .run(name, description, instructions, now, id);
     return this.getProject(id);
   }
 
   deleteProject(id: string): boolean {
+    this.db.prepare('UPDATE conversations SET project_id = NULL WHERE project_id = ?').run(id);
     const result = this.db.prepare('DELETE FROM projects WHERE id = ?').run(id);
     return Number(result.changes) > 0;
   }
@@ -453,18 +361,16 @@ export class Store {
     return {
       id: row.id,
       content: row.content,
-      enabled: Boolean(row.enabled),
+      enabled: Number(row.enabled) === 1,
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
     };
   }
 
   listMemories(onlyEnabled = false): MemoryRecord[] {
-    const rows = (
-      onlyEnabled
-        ? this.db.prepare('SELECT * FROM memories WHERE enabled = 1 ORDER BY created_at ASC').all()
-        : this.db.prepare('SELECT * FROM memories ORDER BY created_at ASC').all()
-    ) as Row[];
+    const rows = onlyEnabled
+      ? (this.db.prepare('SELECT * FROM memories WHERE enabled = 1 ORDER BY updated_at DESC').all() as Row[])
+      : (this.db.prepare('SELECT * FROM memories ORDER BY updated_at DESC').all() as Row[]);
     return rows.map((r) => this.memoryFromRow(r));
   }
 
@@ -476,9 +382,11 @@ export class Store {
   createMemory(content: string): MemoryRecord {
     const id = crypto.randomUUID();
     const now = Date.now();
+    const trimmed = String(content).trim().slice(0, 2000);
+    if (!trimmed) throw new Error('EMPTY_MEMORY');
     this.db
       .prepare('INSERT INTO memories (id, content, enabled, created_at, updated_at) VALUES (?, ?, 1, ?, ?)')
-      .run(id, content.trim().slice(0, 2000), now, now);
+      .run(id, trimmed, now, now);
     return this.getMemory(id) as MemoryRecord;
   }
 
@@ -495,88 +403,4 @@ export class Store {
     const result = this.db.prepare('DELETE FROM memories WHERE id = ?').run(id);
     return Number(result.changes) > 0;
   }
-
-  // ------------------------------------------------------------- attachments
-  createAttachment(input: {
-    filename: string;
-    mime?: string;
-    buffer: Buffer;
-    conversationId?: string | null;
-  }): AttachmentMeta {
-    const id = crypto.randomUUID();
-    const filename = baseName(input.filename);
-    const mime = (input.mime || '').trim().slice(0, 120) || guessMime(filename);
-    const kind = classifyAttachment(filename, mime);
-    let textContent: string | null = null;
-    if (kind === 'text') {
-      textContent = input.buffer.toString('utf8').slice(0, MAX_TEXT_CHARS);
-    }
-    const now = Date.now();
-    fs.writeFileSync(path.join(this.uploadDir, id), input.buffer);
-    this.db
-      .prepare(
-        'INSERT INTO attachments (id, conversation_id, filename, mime, size, kind, text_content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      )
-      .run(id, input.conversationId ?? null, filename, mime, input.buffer.length, kind, textContent, now);
-    return this.getAttachmentMeta(id) as AttachmentMeta;
-  }
-
-  getAttachmentMeta(id: string): AttachmentMeta | null {
-    const row = this.db
-      .prepare('SELECT id, filename, mime, size, kind, text_content, created_at FROM attachments WHERE id = ?')
-      .get(id) as Row | undefined;
-    return row ? this.metaFromRow(row) : null;
-  }
-
-  getAttachmentContent(id: string): { meta: AttachmentMeta; textContent: string | null; buffer: Buffer } | null {
-    const row = this.db
-      .prepare('SELECT id, filename, mime, size, kind, text_content, created_at FROM attachments WHERE id = ?')
-      .get(id) as Row | undefined;
-    if (!row) return null;
-    const file = path.join(this.uploadDir, id);
-    if (!fs.existsSync(file)) return null;
-    return { meta: this.metaFromRow(row), textContent: (row.text_content as string | null) ?? null, buffer: fs.readFileSync(file) };
-  }
-
-  deleteAttachment(id: string): boolean {
-    const file = path.join(this.uploadDir, id);
-    if (fs.existsSync(file)) {
-      try {
-        fs.unlinkSync(file);
-      } catch {
-        // ignore file errors
-      }
-    }
-    const result = this.db.prepare('DELETE FROM attachments WHERE id = ?').run(id);
-    return Number(result.changes) > 0;
-  }
-
-  attachmentOwnedByConversation(id: string, conversationId: string): boolean {
-    const row = this.db.prepare('SELECT conversation_id FROM attachments WHERE id = ?').get(id) as Row | undefined;
-    if (!row) return false;
-    return row.conversation_id === null || row.conversation_id === conversationId;
-  }
-}
-
-const MIME_BY_EXT: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  svg: 'image/svg+xml',
-  txt: 'text/plain',
-  md: 'text/markdown',
-  json: 'application/json',
-  csv: 'text/csv',
-  html: 'text/html',
-  css: 'text/css',
-  js: 'text/javascript',
-  ts: 'text/typescript',
-  pdf: 'application/pdf',
-};
-
-export function guessMime(filename: string): string {
-  const ext = path.extname(filename).toLowerCase().replace(/^\./, '');
-  return MIME_BY_EXT[ext] || 'application/octet-stream';
 }
