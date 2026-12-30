@@ -4,216 +4,350 @@ import type {
   ProviderId,
   ProviderInfo,
   ProviderStatus,
+  PublicApiKeyState,
+  PublicSettings,
   StoredSettings,
 } from './types';
 
-export const PROVIDERS: ProviderInfo[] = [
-  {
-    id: 'ollama',
-    name: 'Ollama',
-    kind: 'local',
-    description: 'Run models on your own computer. No key needed.',
-    needsKey: false,
-    free: true,
-    defaultBaseUrl: 'http://127.0.0.1:11434',
-    docsUrl: 'https://ollama.com',
-    baseUrl: '',
-    hasKey: true,
-    configured: true,
-  },
-  {
-    id: 'openrouter',
-    name: 'OpenRouter',
-    kind: 'free-key',
-    description: 'Many models through one key. Free models available.',
-    needsKey: true,
-    free: true,
-    defaultBaseUrl: 'https://openrouter.ai/api/v1',
-    docsUrl: 'https://openrouter.ai/keys',
-    baseUrl: '',
-    hasKey: false,
-    configured: false,
-  },
-  {
-    id: 'groq',
-    name: 'Groq',
-    kind: 'free-key',
-    description: 'Fast inference. Free tier available.',
-    needsKey: true,
-    free: true,
-    defaultBaseUrl: 'https://api.groq.com/openai/v1',
-    docsUrl: 'https://console.groq.com/keys',
-    baseUrl: '',
-    hasKey: false,
-    configured: false,
-  },
-  {
-    id: 'gemini',
-    name: 'Gemini',
-    kind: 'free-key',
-    description: 'Google Gemini models. Free tier available.',
-    needsKey: true,
-    free: true,
-    defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    docsUrl: 'https://aistudio.google.com/apikey',
-    baseUrl: '',
-    hasKey: false,
-    configured: false,
-  },
-  {
-    id: 'custom',
-    name: 'Custom (OpenAI-compatible)',
-    kind: 'custom',
-    description: 'Any server that speaks the OpenAI chat format.',
-    needsKey: false,
-    free: false,
-    defaultBaseUrl: '',
-    baseUrl: '',
-    hasKey: false,
-    configured: false,
-  },
-];
+export const PROVIDER_IDS: ProviderId[] = ['ollama', 'openrouter', 'groq', 'gemini', 'custom'];
+export const KEY_PROVIDER_IDS: KeyProviderId[] = ['openrouter', 'groq', 'gemini', 'custom'];
+
+export const ENV_KEYS: Record<KeyProviderId, string> = {
+  openrouter: 'OPENROUTER_API_KEY',
+  groq: 'GROQ_API_KEY',
+  gemini: 'GEMINI_API_KEY',
+  custom: 'CUSTOM_API_KEY',
+};
 
 export const DEFAULT_SETTINGS: StoredSettings = {
   provider: 'ollama',
-  fallbackProvider: '',
+  fallbackProvider: 'groq',
   model: '',
-  ollamaUrl: 'http://127.0.0.1:11434',
+  ollamaUrl: 'http://localhost:11434',
   customBaseUrl: '',
   apiKeys: { openrouter: '', groq: '', gemini: '', custom: '' },
   systemPrompt: '',
   temperature: 0.7,
   reasoning: 'off',
-  theme: 'system',
+  theme: 'light',
   memoryEnabled: true,
   pcAccess: false,
   pcWorkspace: '',
 };
 
-export function envKey(provider: KeyProviderId): string {
-  const map: Record<KeyProviderId, string | undefined> = {
-    openrouter: process.env.OPENROUTER_API_KEY,
-    groq: process.env.GROQ_API_KEY,
-    gemini: process.env.GEMINI_API_KEY,
-    custom: process.env.CUSTOM_API_KEY,
-  };
-  return (map[provider] || '').trim();
-}
-
-export function normalizeProvider(id: unknown): ProviderId {
-  const v = String(id || '').trim().toLowerCase();
-  if (v === 'ollama' || v === 'openrouter' || v === 'groq' || v === 'gemini' || v === 'custom') return v as ProviderId;
-  return 'ollama';
-}
-
-export function normalizeReasoning(value: unknown): StoredSettings['reasoning'] {
-  const v = String(value || '').trim().toLowerCase();
-  if (v === 'off' || v === 'low' || v === 'medium' || v === 'high') return v as StoredSettings['reasoning'];
-  return 'off';
-}
-
-export function baseUrlFor(settings: StoredSettings, provider: ProviderId): string {
-  if (provider === 'ollama') return settings.ollamaUrl.replace(/\/$/, '') || 'http://127.0.0.1:11434';
-  if (provider === 'custom') return settings.customBaseUrl.replace(/\/$/, '');
-  const found = PROVIDERS.find((p) => p.id === provider);
-  return (found?.defaultBaseUrl || '').replace(/\/$/, '');
-}
-
-export function apiKeyFor(settings: StoredSettings, provider: ProviderId): string {
-  if (provider === 'ollama') return '';
-  if (provider === 'custom') return settings.apiKeys.custom || envKey('custom');
-  const keyProvider = provider as KeyProviderId;
-  return settings.apiKeys[keyProvider] || envKey(keyProvider);
-}
-
-export function hasKey(settings: StoredSettings, provider: ProviderId): boolean {
-  if (provider === 'ollama') return true;
-  return Boolean(apiKeyFor(settings, provider));
-}
-
-export function isConfigured(settings: StoredSettings, provider: ProviderId): boolean {
-  if (provider === 'ollama') return true;
-  if (provider === 'custom') return Boolean(baseUrlFor(settings, 'custom'));
-  return hasKey(settings, provider);
-}
-
-export function publicApiKeyState(settings: StoredSettings, provider: KeyProviderId): { set: boolean; source: 'settings' | 'env' | null; hint: string | null } {
-  const fromSettings = (settings.apiKeys[provider] || '').trim();
-  const fromEnv = envKey(provider);
-  if (fromSettings) {
-    const hint = fromSettings.length > 8 ? fromSettings.slice(0, 4) + '…' + fromSettings.slice(-4) : '••••';
-    return { set: true, source: 'settings', hint };
+export class ProviderError extends Error {
+  code: string;
+  status?: number;
+  constructor(code: string, message: string, status?: number) {
+    super(message);
+    this.name = 'ProviderError';
+    this.code = code;
+    this.status = status;
   }
-  if (fromEnv) {
-    const hint = fromEnv.length > 8 ? fromEnv.slice(0, 4) + '…' + fromEnv.slice(-4) : '••••';
-    return { set: true, source: 'env', hint };
+}
+
+export interface ProviderMeta {
+  name: string;
+  kind: 'local' | 'free-key' | 'custom';
+  free: boolean;
+  needsKey: boolean;
+  defaultBaseUrl: string;
+  docsUrl?: string;
+  description: string;
+  downHint: string;
+}
+
+export const META: Record<ProviderId, ProviderMeta> = {
+  ollama: {
+    name: 'Ollama (local)',
+    kind: 'local',
+    free: true,
+    needsKey: false,
+    defaultBaseUrl: 'http://localhost:11434',
+    docsUrl: 'https://ollama.com/download',
+    description: 'Run open models on your own machine. No key and no cloud needed.',
+    downHint: 'Start Ollama on your machine, then retry.',
+  },
+  openrouter: {
+    name: 'OpenRouter (free models)',
+    kind: 'free-key',
+    free: true,
+    needsKey: true,
+    defaultBaseUrl: 'https://openrouter.ai/api/v1',
+    docsUrl: 'https://openrouter.ai/keys',
+    description: 'Only models with zero price are listed. Needs a free OpenRouter key.',
+    downHint: 'Check the key and your internet connection.',
+  },
+  groq: {
+    name: 'Groq (free tier)',
+    kind: 'free-key',
+    free: true,
+    needsKey: true,
+    defaultBaseUrl: 'https://api.groq.com/openai/v1',
+    docsUrl: 'https://console.groq.com/keys',
+    description: 'Fast hosted open models with a free tier. Needs a free Groq key.',
+    downHint: 'Check the key and your internet connection.',
+  },
+  gemini: {
+    name: 'Google Gemini (free tier)',
+    kind: 'free-key',
+    free: true,
+    needsKey: true,
+    defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    docsUrl: 'https://aistudio.google.com/apikey',
+    description: 'Gemini models through the OpenAI-compatible endpoint. Needs a free Google AI Studio key.',
+    downHint: 'Check the key and your internet connection.',
+  },
+  custom: {
+    name: 'Custom (OpenAI-compatible)',
+    kind: 'custom',
+    free: true,
+    needsKey: false,
+    defaultBaseUrl: '',
+    docsUrl: undefined,
+    description: 'Any OpenAI-compatible server: llama.cpp, LM Studio, vLLM, or a remote endpoint. The key is optional.',
+    downHint: 'Make sure the server is running and the base URL ends with /v1.',
+  },
+};
+
+export function providerMeta(id: ProviderId): ProviderMeta {
+  return META[id];
+}
+
+export function effectiveBaseUrl(id: ProviderId, settings: StoredSettings): string {
+  switch (id) {
+    case 'ollama':
+      return trimSlash(settings.ollamaUrl || process.env.OLLAMA_URL || META.ollama.defaultBaseUrl);
+    case 'openrouter':
+      return META.openrouter.defaultBaseUrl;
+    case 'groq':
+      return META.groq.defaultBaseUrl;
+    case 'gemini':
+      return META.gemini.defaultBaseUrl;
+    case 'custom':
+      return trimSlash(settings.customBaseUrl || process.env.CUSTOM_BASE_URL || '');
   }
-  return { set: false, source: null, hint: null };
 }
 
-export function maskKey(key: string): string {
-  const k = key.trim();
-  if (!k) return '';
-  if (k.length <= 8) return '••••';
-  return k.slice(0, 4) + '…' + k.slice(-4);
+export function effectiveApiKey(id: ProviderId, settings: StoredSettings): string {
+  if (id === 'ollama') return '';
+  const stored = settings.apiKeys[id]?.trim();
+  if (stored) return stored;
+  return (process.env[ENV_KEYS[id]] || '').trim();
 }
 
-export async function checkProvider(provider: ProviderId, settings: StoredSettings): Promise<ProviderStatus> {
-  const baseUrl = baseUrlFor(settings, provider);
-  const key = apiKeyFor(settings, provider);
-  const start = Date.now();
+function trimSlash(url: string): string {
+  return url.trim().replace(/\/+$/, '');
+}
+
+export function toPublicSettings(settings: StoredSettings): PublicSettings {
+  const apiKeys = {} as Record<KeyProviderId, PublicApiKeyState>;
+  for (const id of KEY_PROVIDER_IDS) {
+    const stored = (settings.apiKeys[id] || '').trim();
+    const env = (process.env[ENV_KEYS[id]] || '').trim();
+    const key = stored || env;
+    apiKeys[id] = {
+      set: Boolean(key),
+      source: stored ? 'settings' : env ? 'env' : null,
+      hint: key ? '••••' + key.slice(-4) : null,
+    };
+  }
+  return { ...settings, apiKeys };
+}
+
+export function providerInfos(settings: StoredSettings): ProviderInfo[] {
+  return PROVIDER_IDS.map((id) => {
+    const meta = META[id];
+    const baseUrl = effectiveBaseUrl(id, settings);
+    const hasKey = Boolean(effectiveApiKey(id, settings));
+    const configured = id === 'ollama' ? Boolean(baseUrl) : meta.needsKey ? hasKey && Boolean(baseUrl) : Boolean(baseUrl);
+    return {
+      id,
+      name: meta.name,
+      kind: meta.kind,
+      description: meta.description,
+      needsKey: meta.needsKey,
+      free: meta.free,
+      defaultBaseUrl: meta.defaultBaseUrl,
+      docsUrl: meta.docsUrl,
+      baseUrl,
+      hasKey,
+      configured,
+    };
+  });
+}
+
+const MODEL_LIST_TIMEOUT_MS = 4500;
+
+function combineSignals(timeoutMs: number, external?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return external ? AbortSignal.any([timeout, external]) : timeout;
+}
+
+export function networkError(id: ProviderId, baseUrl: string, err: unknown): ProviderError {
+  if (err instanceof ProviderError) return err;
+  const meta = META[id];
+  const cause = (err as { cause?: { code?: string } })?.cause?.code;
+  const detail = cause ? ` (${cause})` : '';
+  return new ProviderError(
+    'UNREACHABLE',
+    `Cannot reach ${meta.name} at ${baseUrl || '(no base URL)'}${detail}. ${meta.downHint}`,
+  );
+}
+
+export async function readErrorDetail(res: Response): Promise<string> {
   try {
-    if (provider === 'ollama') {
-      const res = await fetch(`${baseUrl}/api/tags`, { signal: AbortSignal.timeout(4000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { models?: { name: string }[] };
-      return { provider, connected: true, reason: 'connected', baseUrl, modelCount: data.models?.length ?? 0, latencyMs: Date.now() - start };
+    const text = await res.text();
+    try {
+      const json = JSON.parse(text);
+      const msg = json?.error?.message ?? json?.message ?? json?.detail;
+      if (typeof msg === 'string' && msg) return msg.slice(0, 400);
+    } catch {
+      // not JSON
     }
-    if (provider === 'gemini') {
-      const res = await fetch(`${baseUrl}/models`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(6000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { data?: unknown[]; models?: unknown[] };
-      const count = (data.data ?? data.models ?? []).length;
-      return { provider, connected: true, reason: 'connected', baseUrl, modelCount: count, latencyMs: Date.now() - start };
-    }
-    const res = await fetch(`${baseUrl}/models`, { headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(6000) });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = (await res.json()) as { data?: unknown[] };
-    return { provider, connected: true, reason: 'connected', baseUrl, modelCount: data.data?.length ?? 0, latencyMs: Date.now() - start };
-  } catch (err) {
-    return { provider, connected: false, reason: err instanceof Error ? err.message : String(err), baseUrl, latencyMs: Date.now() - start };
-  }
-}
-
-export async function fetchModels(provider: ProviderId, settings: StoredSettings): Promise<ModelInfo[]> {
-  const baseUrl = baseUrlFor(settings, provider);
-  const key = apiKeyFor(settings, provider);
-  try {
-    if (provider === 'ollama') {
-      const res = await fetch(`${baseUrl}/api/tags`, { signal: AbortSignal.timeout(6000) });
-      if (!res.ok) return [];
-      const data = (await res.json()) as { models?: { name: string; details?: { parameter_size?: string } }[] };
-      return (data.models ?? []).map((m) => ({
-        id: m.name,
-        name: m.name,
-        provider,
-        parameterSize: m.details?.parameter_size,
-        local: true,
-      }));
-    }
-    const headers: Record<string, string> = key ? { Authorization: `Bearer ${key}` } : {};
-    const res = await fetch(`${baseUrl}/models`, { headers, signal: AbortSignal.timeout(8000) });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { data?: { id: string; name?: string }[]; models?: { id?: string; name?: string }[] };
-    const list = data.data ?? data.models ?? [];
-    return list
-      .map((m) => ({
-        id: String(m.id ?? m.name ?? ''),
-        name: String(m.name ?? m.id ?? ''),
-        provider,
-      }))
-      .filter((m) => m.id);
+    return text.slice(0, 300);
   } catch {
-    return [];
+    return '';
+  }
+}
+
+export function authError(id: ProviderId, status: number, detail: string): ProviderError {
+  const meta = META[id];
+  if (status === 401 || status === 403) {
+    return new ProviderError('AUTH', `${meta.name} rejected the API key (HTTP ${status}). Check the key in Settings.`, status);
+  }
+  if (status === 429) {
+    return new ProviderError('RATE_LIMIT', `${meta.name} is rate-limiting requests (HTTP 429). Wait a moment, then try again.`, status);
+  }
+  return new ProviderError('PROVIDER_HTTP', `${meta.name} returned HTTP ${status}${detail ? ': ' + detail : ''}`, status);
+}
+
+function openrouterFree(model: { id?: string; pricing?: { prompt?: string | number; completion?: string | number } }): boolean {
+  const p = model.pricing;
+  if (!p) return false;
+  const prompt = Number(p.prompt);
+  const completion = Number(p.completion);
+  return Number.isFinite(prompt) && Number.isFinite(completion) && prompt === 0 && completion === 0;
+}
+
+async function listOllamaModels(baseUrl: string, signal?: AbortSignal): Promise<ModelInfo[]> {
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}/api/tags`, { signal: combineSignals(MODEL_LIST_TIMEOUT_MS, signal) });
+  } catch (err) {
+    throw networkError('ollama', baseUrl, err);
+  }
+  if (!res.ok) throw authError('ollama', res.status, await readErrorDetail(res));
+  const json = (await res.json()) as { models?: Array<{ name?: string; model?: string; details?: { parameter_size?: string; family?: string; quantization_level?: string } }> };
+  const models = json.models ?? [];
+  return models
+    .map((m) => {
+      const id = m.name || m.model || '';
+      const bits = [m.details?.parameter_size, m.details?.quantization_level].filter(Boolean);
+      return {
+        id,
+        name: id,
+        provider: 'ollama' as const,
+        description: bits.length ? bits.join(' · ') : undefined,
+        local: true,
+      };
+    })
+    .filter((m) => m.id);
+}
+
+async function listOpenAiModels(
+  id: Exclude<ProviderId, 'ollama'>,
+  baseUrl: string,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<ModelInfo[]> {
+  const meta = META[id];
+  if (meta.needsKey && !apiKey) {
+    throw new ProviderError('NO_KEY', `${meta.name} needs a free API key. Add one in Settings.`);
+  }
+  if (!baseUrl) {
+    throw new ProviderError('NO_BASE_URL', `${meta.name} needs a base URL. Add one in Settings.`);
+  }
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}/models`, { headers, signal: combineSignals(MODEL_LIST_TIMEOUT_MS, signal) });
+  } catch (err) {
+    throw networkError(id, baseUrl, err);
+  }
+  if (!res.ok) throw authError(id, res.status, await readErrorDetail(res));
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch {
+    throw new ProviderError('BAD_RESPONSE', `${meta.name} returned a response that is not JSON.`);
+  }
+  const data = ((json as { data?: unknown[]; models?: unknown[] })?.data ?? (json as { models?: unknown[] })?.models ?? []) as Array<{
+    id?: string;
+    name?: string;
+    display_name?: string;
+    context_length?: number;
+    pricing?: { prompt?: string | number; completion?: string | number };
+  }>;
+  if (!Array.isArray(data)) return [];
+  return data
+    .filter((m) => typeof m?.id === 'string' && m.id)
+    .filter((m) => (id === 'openrouter' ? openrouterFree(m) : true))
+    .map((m) => {
+      let modelId = m.id as string;
+      if (id === 'gemini') modelId = modelId.replace(/^models\//, '');
+      const name = m.display_name || m.name || modelId;
+      const contextLength = typeof m.context_length === 'number' && m.context_length > 0 ? m.context_length : undefined;
+      return {
+        id: modelId,
+        name: name === modelId ? modelId : `${name} (${modelId})`,
+        provider: id,
+        description: contextLength ? `${Math.round(contextLength / 1000)}K context` : id === 'openrouter' ? 'Free model' : undefined,
+        contextLength,
+        free: true,
+        local: id === 'custom',
+      };
+    });
+}
+
+export async function listModels(id: ProviderId, settings: StoredSettings, signal?: AbortSignal): Promise<ModelInfo[]> {
+  if (id === 'ollama') return listOllamaModels(effectiveBaseUrl(id, settings), signal);
+  return listOpenAiModels(id, effectiveBaseUrl(id, settings), effectiveApiKey(id, settings), signal);
+}
+
+export async function checkProvider(id: ProviderId, settings: StoredSettings): Promise<ProviderStatus> {
+  const baseUrl = effectiveBaseUrl(id, settings);
+  const started = Date.now();
+  try {
+    const models = await listModels(id, settings);
+    const latencyMs = Date.now() - started;
+    if (models.length === 0) {
+      return {
+        provider: id,
+        connected: false,
+        reason:
+          id === 'openrouter'
+            ? 'Reached OpenRouter, but no free models are listed right now.'
+            : `Reached ${META[id].name}, but it returned no models. Load or pull a model first.`,
+        baseUrl,
+        modelCount: 0,
+        latencyMs,
+      };
+    }
+    return {
+      provider: id,
+      connected: true,
+      reason: id === 'ollama' ? `Ollama is running at ${baseUrl}.` : `Connected to ${META[id].name}.`,
+      baseUrl,
+      modelCount: models.length,
+      latencyMs,
+    };
+  } catch (err) {
+    const pe =
+      err instanceof ProviderError
+        ? err
+        : new ProviderError('UNKNOWN', err instanceof Error ? err.message : String(err));
+    return { provider: id, connected: false, reason: pe.message, baseUrl, latencyMs: Date.now() - started };
   }
 }
