@@ -50,7 +50,7 @@ export class Store extends StoreBase {
       updatedAt: row.updated_at,
       ...(row.message_count !== undefined ? { messageCount: Number(row.message_count) } : {}),
       ...(row.last_content !== undefined
-        ? { lastMessagePreview: row.last_content === null ? null : String(row.last_content) }
+        ? { lastMessagePreview: row.last_content ? String(row.last_content).replace(/\s+/g, ' ').trim().slice(0, 140) : null }
         : {}),
     };
   }
@@ -315,16 +315,27 @@ export class Store extends StoreBase {
       instructions: row.instructions ?? '',
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
+      ...(row.conversation_count !== undefined ? { conversationCount: Number(row.conversation_count) } : {}),
     };
   }
 
   listProjects(): ProjectRecord[] {
-    const rows = this.db.prepare('SELECT * FROM projects ORDER BY updated_at DESC').all() as Row[];
+    const rows = this.db
+      .prepare(
+        `SELECT p.*, (SELECT COUNT(*) FROM conversations c WHERE c.project_id = p.id) AS conversation_count
+         FROM projects p ORDER BY p.updated_at DESC`,
+      )
+      .all() as Row[];
     return rows.map((r) => this.projectFromRow(r));
   }
 
   getProject(id: string): ProjectRecord | null {
-    const row = this.db.prepare('SELECT * FROM projects WHERE id = ?').get(id) as Row | undefined;
+    const row = this.db
+      .prepare(
+        `SELECT p.*, (SELECT COUNT(*) FROM conversations c WHERE c.project_id = p.id) AS conversation_count
+         FROM projects p WHERE p.id = ?`,
+      )
+      .get(id) as Row | undefined;
     return row ? this.projectFromRow(row) : null;
   }
 
@@ -333,25 +344,23 @@ export class Store extends StoreBase {
     const now = Date.now();
     this.db
       .prepare('INSERT INTO projects (id, name, description, instructions, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(id, input.name.trim().slice(0, 120) || 'Untitled project', input.description ?? '', input.instructions ?? '', now, now);
+      .run(id, input.name.trim().slice(0, 120), (input.description ?? '').trim().slice(0, 2000), (input.instructions ?? '').trim().slice(0, 20000), now, now);
     return this.getProject(id) as ProjectRecord;
   }
 
   updateProject(id: string, patch: { name?: string; description?: string; instructions?: string }): ProjectRecord | null {
     const current = this.getProject(id);
     if (!current) return null;
-    const name = patch.name !== undefined ? String(patch.name).trim().slice(0, 120) || 'Untitled project' : current.name;
-    const description = patch.description !== undefined ? String(patch.description) : current.description;
-    const instructions = patch.instructions !== undefined ? String(patch.instructions) : current.instructions;
-    const now = Date.now();
+    const name = patch.name !== undefined ? String(patch.name).trim().slice(0, 120) || current.name : current.name;
+    const description = patch.description !== undefined ? String(patch.description).trim().slice(0, 2000) : current.description;
+    const instructions = patch.instructions !== undefined ? String(patch.instructions).trim().slice(0, 20000) : current.instructions;
     this.db
       .prepare('UPDATE projects SET name = ?, description = ?, instructions = ?, updated_at = ? WHERE id = ?')
-      .run(name, description, instructions, now, id);
+      .run(name, description, instructions, Date.now(), id);
     return this.getProject(id);
   }
 
   deleteProject(id: string): boolean {
-    this.db.prepare('UPDATE conversations SET project_id = NULL WHERE project_id = ?').run(id);
     const result = this.db.prepare('DELETE FROM projects WHERE id = ?').run(id);
     return Number(result.changes) > 0;
   }
@@ -361,16 +370,18 @@ export class Store extends StoreBase {
     return {
       id: row.id,
       content: row.content,
-      enabled: Number(row.enabled) === 1,
+      enabled: Boolean(row.enabled),
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
     };
   }
 
   listMemories(onlyEnabled = false): MemoryRecord[] {
-    const rows = onlyEnabled
-      ? (this.db.prepare('SELECT * FROM memories WHERE enabled = 1 ORDER BY updated_at DESC').all() as Row[])
-      : (this.db.prepare('SELECT * FROM memories ORDER BY updated_at DESC').all() as Row[]);
+    const rows = (
+      onlyEnabled
+        ? this.db.prepare('SELECT * FROM memories WHERE enabled = 1 ORDER BY created_at ASC').all()
+        : this.db.prepare('SELECT * FROM memories ORDER BY created_at ASC').all()
+    ) as Row[];
     return rows.map((r) => this.memoryFromRow(r));
   }
 
@@ -382,11 +393,9 @@ export class Store extends StoreBase {
   createMemory(content: string): MemoryRecord {
     const id = crypto.randomUUID();
     const now = Date.now();
-    const trimmed = String(content).trim().slice(0, 2000);
-    if (!trimmed) throw new Error('EMPTY_MEMORY');
     this.db
       .prepare('INSERT INTO memories (id, content, enabled, created_at, updated_at) VALUES (?, ?, 1, ?, ?)')
-      .run(id, trimmed, now, now);
+      .run(id, content.trim().slice(0, 2000), now, now);
     return this.getMemory(id) as MemoryRecord;
   }
 
@@ -403,4 +412,5 @@ export class Store extends StoreBase {
     const result = this.db.prepare('DELETE FROM memories WHERE id = ?').run(id);
     return Number(result.changes) > 0;
   }
+
 }
