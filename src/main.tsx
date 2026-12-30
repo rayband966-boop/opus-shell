@@ -8,6 +8,7 @@ import './styles-black.css';
 const root = document.getElementById('root');
 if (root) {
   const container = root;
+  // Read the desktop app's server target before the first API call.
   void initServerTarget().finally(() => {
     createRoot(container).render(
       <StrictMode>
