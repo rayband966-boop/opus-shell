@@ -26,6 +26,9 @@ interface SettingsViewProps {
   /** Desktop only: one-click sign-in to the user's own free OpenRouter account. */
   onSignInOpenRouter?: () => void;
   signingInOpenRouter?: boolean;
+  /** OpenRouter "Connect in 1 click": native sign-in on iPhone, OAuth PKCE in the browser. */
+  onConnectOpenRouter?: () => void;
+  connectingOpenRouter?: boolean;
 }
 
 const PROVIDERS: ProviderMeta[] = [
@@ -97,6 +100,8 @@ export default function SettingsView({
   onReloadStatus,
   onSignInOpenRouter,
   signingInOpenRouter,
+  onConnectOpenRouter,
+  connectingOpenRouter,
 }: SettingsViewProps) {
   const [provider, setProvider] = useState(settings.provider);
   const [fallbackProvider, setFallbackProvider] = useState(settings.fallbackProvider);
@@ -117,6 +122,7 @@ export default function SettingsView({
     custom: '',
   });
   const [prefs, setPrefs] = useState<DevicePrefs>(() => getDevicePrefs());
+  const [manualKeyOpen, setManualKeyOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; message: string }>>({});
@@ -790,6 +796,7 @@ export default function SettingsView({
               onChange={(e) => setFallbackProvider(e.target.value)}
               aria-label="Default fallback provider"
             >
+              <option value="auto">Automatic (connected free providers)</option>
               <option value="">None (no fallback)</option>
               {PROVIDERS.filter((p) => p.keyName).map((p) => (
                 <option key={p.id} value={p.id}>
@@ -798,9 +805,10 @@ export default function SettingsView({
               ))}
             </select>
             <span className="hint">
-              When the selected provider does not answer, Opus Shell uses this provider instead. Groq is the default
-              fallback. It needs its own key in Settings or the <code>GROQ_API_KEY</code> environment variable. Without
-              a key, the fallback stays off and the app shows AI as disconnected.
+              Automatic is the default. When the selected provider is down or rate-limits (HTTP 429), Opus Shell tries
+              the other connected free providers (OpenRouter, Groq, Google Gemini) in order. Pick one provider to use
+              it first, or choose None to turn the fallback off. Each provider needs its own key in Settings or its
+              environment variable, for example <code>GROQ_API_KEY</code>.
             </span>
           </label>
 
@@ -808,25 +816,42 @@ export default function SettingsView({
             <div className="provider-config">
               <div className="config-title">{activeMeta.name} connection</div>
 
-              {activeMeta.id === 'openrouter' && onSignInOpenRouter && (
+              {activeMeta.id === 'openrouter' && (
                 <div className="field">
                   <span>One-click setup</span>
                   <div className="test-row">
                     <button
                       type="button"
                       className="btn primary"
-                      onClick={onSignInOpenRouter}
-                      disabled={signingInOpenRouter}
+                      onClick={onConnectOpenRouter ?? onSignInOpenRouter}
+                      disabled={
+                        connectingOpenRouter ||
+                        signingInOpenRouter ||
+                        !(onConnectOpenRouter || onSignInOpenRouter)
+                      }
                     >
-                      {signingInOpenRouter ? 'Check your browser…' : 'Sign in with OpenRouter'}
+                      {connectingOpenRouter || signingInOpenRouter ? 'Waiting for OpenRouter…' : 'Connect in 1 click'}
                     </button>
+                    {settings.hasKeys.openrouter && (
+                      <span className="test-result ok" role="status">
+                        <CheckIcon size={14} /> Connected
+                      </span>
+                    )}
                   </div>
                   <span className="hint">
-                    Opens openrouter.ai in your browser. Sign in or make a free OpenRouter account (no card needed).
-                    Each person gets their own key for their own account, saved on this server and never shown again.
-                    Free models only: 20 requests a minute and 50 requests a day on the free plan. You can also paste a
-                    key from openrouter.ai/keys below instead.
+                    Opens openrouter.ai to sign in or make a free account (no card needed). No key to copy: Opus Shell
+                    saves your own key on this device. Free models only: 20 requests a minute and 50 a day on the free
+                    plan. After you connect, the model is set to <code>openrouter/free</code>, which picks an available
+                    free model for each reply.
                   </span>
+                  <button
+                    type="button"
+                    className="link-btn manual-key-toggle"
+                    onClick={() => setManualKeyOpen((v) => !v)}
+                    aria-expanded={manualKeyOpen}
+                  >
+                    {manualKeyOpen ? 'Hide manual key' : 'or paste key manually'}
+                  </button>
                 </div>
               )}
 
@@ -866,7 +891,7 @@ export default function SettingsView({
                 </label>
               )}
 
-              {activeMeta.keyName && (
+              {activeMeta.keyName && (activeMeta.id !== 'openrouter' || manualKeyOpen) && (
                 <label className="field">
                   <span>
                     {activeMeta.keyLabel}
