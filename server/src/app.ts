@@ -14,6 +14,7 @@ import {
   fallbackCandidates,
   isAborted,
   listModels,
+  providerInfos,
   providerMeta,
   streamChat,
   toPublicSettings,
@@ -927,29 +928,7 @@ export function createApp(options: AppOptions): App {
     // ---- providers
     if (method === 'GET' && pathname === '/api/providers') {
       const settings = store.getStoredSettings();
-      const providers = PROVIDER_IDS.map((id) => {
-        const meta = providerMeta(id);
-        const baseUrl = effectiveBaseUrl(id, settings);
-        const hasKey =
-          id === 'ollama'
-            ? false
-            : Boolean((settings.apiKeys[id] || '').trim() || (process.env[id === 'openrouter' ? 'OPENROUTER_API_KEY' : id === 'groq' ? 'GROQ_API_KEY' : id === 'gemini' ? 'GEMINI_API_KEY' : 'CUSTOM_API_KEY'] || '').trim());
-        const configured = id === 'ollama' ? Boolean(baseUrl) : meta.needsKey ? hasKey && Boolean(baseUrl) : Boolean(baseUrl);
-        return {
-          id,
-          name: meta.name,
-          kind: meta.kind,
-          description: meta.description,
-          needsKey: meta.needsKey,
-          free: meta.free,
-          defaultBaseUrl: meta.defaultBaseUrl,
-          docsUrl: meta.docsUrl,
-          baseUrl,
-          hasKey,
-          configured,
-        };
-      });
-      sendJson(res, 200, { providers, active: settings.provider });
+      sendJson(res, 200, { providers: providerInfos(settings), active: settings.provider });
       return;
     }
 
@@ -1177,7 +1156,7 @@ export function createApp(options: AppOptions): App {
         const content = asString(body.content)?.trim();
         if (!content) throw new HttpError(400, 'INVALID_CONTENT', 'Memory text cannot be empty.');
         const memory: MemoryRecord = store.createMemory(content);
-        sendJson(res, 201, memory);
+        sendJson(res, 200, memory);
         return;
       }
       throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method not allowed.');

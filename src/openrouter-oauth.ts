@@ -146,10 +146,6 @@ function removeStored(key: string): void {
   }
 }
 
-export function hasPendingOpenRouterAuth(): boolean {
-  return Boolean(readStored(VERIFIER_KEY));
-}
-
 // Step 1: make the PKCE pair, keep the verifier, and send the user to OpenRouter.
 export async function startOpenRouterAuth(): Promise<void> {
   const verifier = newCodeVerifier();
@@ -243,13 +239,5 @@ export function getStoredOpenRouterKey(): string {
     return (localStorage.getItem(LOCAL_KEY) || '').trim();
   } catch {
     return '';
-  }
-}
-
-export function clearStoredOpenRouterKey(): void {
-  try {
-    localStorage.removeItem(LOCAL_KEY);
-  } catch {
-    /* ignore */
   }
 }
