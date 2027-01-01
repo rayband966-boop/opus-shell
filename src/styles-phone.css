@@ -1,4 +1,4 @@
-/* Phone polish: safe areas, clean headings, tidy controls. Loaded after styles-black.css. */
+/* Phone polish: safe areas, tidy controls. Uses the same fonts as the PC version. Loaded after styles-black.css. */
 
 html {
   -webkit-text-size-adjust: 100%;
@@ -13,10 +13,9 @@ html {
     gap: 8px;
   }
   .brand-name {
-    font-family: var(--font-sans);
     font-size: 24px;
-    font-weight: 650;
-    letter-spacing: -0.02em;
+    font-weight: 600;
+    letter-spacing: 0.005em;
     padding-bottom: 0;
   }
   .nav-item {
@@ -35,10 +34,9 @@ html {
   }
 
   .greeting {
-    font-family: var(--font-sans);
     font-size: 30px;
-    font-weight: 650;
-    letter-spacing: -0.02em;
+    font-weight: 500;
+    letter-spacing: -0.01em;
   }
 
   .page {
@@ -62,10 +60,9 @@ html {
     color: var(--text);
   }
   .page-title {
-    font-family: var(--font-sans);
     font-size: 24px;
-    font-weight: 650;
-    letter-spacing: -0.02em;
+    font-weight: 500;
+    letter-spacing: -0.01em;
     line-height: 1.2;
     margin: 0 0 2px;
   }
@@ -97,10 +94,8 @@ html {
     margin-bottom: 12px;
   }
   .card-head h2 {
-    font-family: var(--font-sans);
-    font-size: 17px;
-    font-weight: 650;
-    letter-spacing: -0.01em;
+    font-size: 18px;
+    font-weight: 600;
     margin: 0 0 3px;
   }
   .card-head p {
