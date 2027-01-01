@@ -147,6 +147,26 @@
     var base = baseUrl(id, s);
     var started = Date.now();
     try {
+      // OpenRouter's /models endpoint is public, so probe the authenticated
+      // /auth/key endpoint first to report the real connection state.
+      if (id === 'openrouter') {
+        var orKey = apiKey(id, s);
+        if (orKey) {
+          var ts0 = timeoutSignal(TIMEOUT_MS);
+          var pres;
+          try {
+            pres = await fetch(base + '/auth/key', { headers: { Authorization: 'Bearer ' + orKey, Accept: 'application/json' }, signal: ts0.signal });
+          } catch (e0) {
+            ts0.clear();
+            throw networkError(id, base, e0);
+          }
+          ts0.clear();
+          if (!pres.ok) {
+            var pdetail = await readErrorDetail(pres);
+            throw authError(id, pres.status, pdetail);
+          }
+        }
+      }
       var models = await listModels(id, s);
       if (models.length === 0) {
         return { provider: id, connected: false, reason: id === 'openrouter' ? 'Reached OpenRouter, but no free models are listed right now.' : 'Reached ' + META[id].name + ', but it returned no models. Load or pull a model first.', baseUrl: base, modelCount: 0, latencyMs: Date.now() - started };
