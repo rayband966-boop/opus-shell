@@ -252,7 +252,7 @@ function normSettings(raw: any): Settings {
         : 'off';
   return {
     provider: str(raw?.provider, 'ollama'),
-    fallbackProvider: fallbackRaw === undefined || fallbackRaw === null ? 'groq' : str(fallbackRaw),
+    fallbackProvider: fallbackRaw === undefined || fallbackRaw === null ? 'auto' : str(fallbackRaw),
     model: str(raw?.model),
     ollamaUrl: str(raw?.ollamaUrl ?? raw?.ollama_url, 'http://localhost:11434'),
     customBaseUrl: str(raw?.customBaseUrl ?? raw?.custom_base_url),
@@ -320,23 +320,25 @@ export async function getStatus(): Promise<Status> {
   let usingFallback = false;
   let fallbackProvider: string | undefined;
 
-  // The selected provider is down. Use the fallback provider if it answers with real models.
-  if (!connected && settings.fallbackProvider && settings.fallbackProvider !== active) {
-    const fb = providers.find((p) => p.id === settings.fallbackProvider);
-    if (fb?.connected) {
-      try {
-        const raw = await request<any>(`/models?provider=${encodeURIComponent(fb.id)}`);
-        const fbModels = unwrapList(raw?.models, 'models', (m: any) => normModel(m, fb.id));
+  // The selected provider is down. Ask the server which fallback answers: a picked
+  // provider, or the best connected free provider when the setting is "auto".
+  if (!connected && settings.fallbackProvider) {
+    try {
+      const raw = await request<any>('/models');
+      if (raw?.fallback && raw?.connected) {
+        const fbId = str(raw?.provider, settings.fallbackProvider);
+        const fbModels = unwrapList(raw?.models, 'models', (m: any) => normModel(m, fbId));
         if (fbModels.length > 0) {
           connected = true;
           models = fbModels;
           usingFallback = true;
-          fallbackProvider = fb.id;
-          reason = `${activeStatus?.name || active} did not answer. Using ${fb.name} as the fallback.`;
+          fallbackProvider = fbId;
+          const fbName = providers.find((p) => p.id === fbId)?.name || fbId;
+          reason = str(raw?.reason) || `${activeStatus?.name || active} did not answer. Using ${fbName} as the fallback.`;
         }
-      } catch {
-        /* fallback did not answer either */
       }
+    } catch {
+      /* fallback did not answer either */
     }
   }
 
