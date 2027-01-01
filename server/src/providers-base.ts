@@ -29,9 +29,9 @@ export const DEFAULT_SETTINGS: StoredSettings = {
   systemPrompt: '',
   temperature: 0.7,
   reasoning: 'off',
-  theme: 'light',
+  theme: 'dark',
   memoryEnabled: true,
-  pcAccess: false,
+  pcAccessMode: 'off',
   pcWorkspace: '',
 };
 
@@ -152,7 +152,7 @@ export function toPublicSettings(settings: StoredSettings): PublicSettings {
       hint: key ? '••••' + key.slice(-4) : null,
     };
   }
-  return { ...settings, apiKeys };
+  return { ...settings, apiKeys, pcAccess: settings.pcAccessMode !== 'off' };
 }
 
 export function providerInfos(settings: StoredSettings): ProviderInfo[] {

@@ -280,6 +280,11 @@ function doRunCommand(root: string, args: Record<string, unknown>): Promise<stri
   });
 }
 
+export function deniedToolStep(name: string, rawArgs: unknown): ToolStep {
+  const args = parseArgs(rawArgs);
+  return { name, args: argText(args), ok: false, output: 'The user denied this action.', durationMs: 0 };
+}
+
 export async function executePcTool(name: string, rawArgs: unknown, workspace: string): Promise<ToolStep> {
   const started = Date.now();
   const args = parseArgs(rawArgs);
