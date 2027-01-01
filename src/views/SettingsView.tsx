@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getAppInfo, getModels, getUsage } from '../api';
-import type { AppInfo, DesktopServerConfig, KeyName, ProviderMeta, ReasoningLevel, Settings, SettingsPatch, Status, ThemeChoice, UsageSummary } from '../types';
+import type { AppInfo, DesktopServerConfig, KeyName, PcAccessMode, ProviderMeta, ReasoningLevel, Settings, SettingsPatch, Status, ThemeChoice, UsageSummary } from '../types';
 import { formatTokens } from '../format';
 import { toast } from '../components/toast';
 import { AlertIcon, CheckIcon, MenuIcon, MonitorIcon, MoonIcon, SunIcon } from '../components/Icons';
@@ -98,7 +98,7 @@ export default function SettingsView({
   const [temperature, setTemperature] = useState(settings.temperature);
   const [reasoning, setReasoning] = useState<ReasoningLevel>(settings.reasoning);
   const [memoryEnabled, setMemoryEnabled] = useState(settings.memoryEnabled);
-  const [pcAccess, setPcAccess] = useState(settings.pcAccess);
+  const [pcAccessMode, setPcAccessMode] = useState<PcAccessMode>(settings.pcAccessMode);
   const [pcWorkspace, setPcWorkspace] = useState(settings.pcWorkspace);
   const [theme, setTheme] = useState<ThemeChoice>(settings.theme);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
@@ -206,7 +206,7 @@ export default function SettingsView({
     setTemperature(settings.temperature);
     setReasoning(settings.reasoning);
     setMemoryEnabled(settings.memoryEnabled);
-    setPcAccess(settings.pcAccess);
+    setPcAccessMode(settings.pcAccessMode);
     setPcWorkspace(settings.pcWorkspace);
     setTheme(settings.theme);
   }, [settings]);
@@ -235,12 +235,12 @@ export default function SettingsView({
       temperature !== settings.temperature ||
       reasoning !== settings.reasoning ||
       memoryEnabled !== settings.memoryEnabled ||
-      pcAccess !== settings.pcAccess ||
+      pcAccessMode !== settings.pcAccessMode ||
       pcWorkspace.trim() !== settings.pcWorkspace ||
       theme !== settings.theme ||
       (Object.keys(keyInputs) as KeyName[]).some((k) => keyInputs[k].trim().length > 0)
     );
-  }, [provider, fallbackProvider, ollamaUrl, customBaseUrl, systemPrompt, temperature, reasoning, memoryEnabled, pcAccess, pcWorkspace, theme, keyInputs, settings]);
+  }, [provider, fallbackProvider, ollamaUrl, customBaseUrl, systemPrompt, temperature, reasoning, memoryEnabled, pcAccessMode, pcWorkspace, theme, keyInputs, settings]);
 
   const buildPatch = (): SettingsPatch => ({
     provider,
@@ -251,7 +251,7 @@ export default function SettingsView({
     temperature,
     reasoning,
     memoryEnabled,
-    pcAccess,
+    pcAccessMode,
     pcWorkspace: pcWorkspace.trim(),
     theme,
   });
@@ -556,30 +556,40 @@ export default function SettingsView({
 
         <section className="card">
           <div className="card-head">
-            <h2>PC access (like OpenCode)</h2>
+            <h2>PC access</h2>
             <p>
-              Turn this on to let the AI use the computer that runs this server: list and read files, write files,
-              and run commands inside one workspace folder. Off by default.
+              Give every AI model access to this PC's files and terminal: list and read files, write files, and run
+              commands inside one workspace folder. This works the same for every provider and model you choose.
             </p>
           </div>
-          <div className="row switch-row">
-            <div>
-              <div className="row-title">Let the AI use this PC</div>
-              <div className="hint">
-                The AI can call list_files, read_file, write_file and run_command. Each step is shown in the chat with
-                its output. Works with OpenRouter, Groq, Google Gemini, custom endpoints and Ollama.
-              </div>
+          <div className="field">
+            <span>Access mode</span>
+            <div className="segmented" role="radiogroup" aria-label="PC access mode">
+              {([
+                { value: 'off', label: 'Off' },
+                { value: 'ask', label: 'Ask for approval' },
+                { value: 'full', label: 'Full access' },
+              ] as { value: PcAccessMode; label: string }[]).map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={pcAccessMode === o.value}
+                  className={`seg-btn${pcAccessMode === o.value ? ' active' : ''}`}
+                  onClick={() => setPcAccessMode(o.value)}
+                >
+                  {o.label}
+                </button>
+              ))}
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={pcAccess}
-              aria-label="Let the AI use this PC"
-              className={`switch${pcAccess ? ' on' : ''}`}
-              onClick={() => setPcAccess((v) => !v)}
-            >
-              <span className="switch-knob" />
-            </button>
+            <span className="hint">
+              {pcAccessMode === 'off' && 'PC access is off. The AI cannot touch files or run commands.'}
+              {pcAccessMode === 'ask' &&
+                'The AI asks before every single action, even reading a file or listing a folder. Nothing runs until you tap Approve in the chat.'}
+              {pcAccessMode === 'full' &&
+                'The AI reads and writes files and runs commands in the workspace folder without asking. It can still only reach files inside that folder.'}
+              {!pcAccessMode || (!pcWorkspace.trim() && pcAccessMode !== 'off' && ' PC access stays off until you add a folder.')}
+            </span>
           </div>
           <label className="field">
             <span>Workspace folder</span>
@@ -594,45 +604,12 @@ export default function SettingsView({
             <span className="hint">
               Full path of the folder on the computer that runs this server. The AI cannot touch files outside this
               folder. Commands run in this folder. Save changes to apply.
-              {pcAccess && !pcWorkspace.trim() && ' PC access stays off until you add a folder.'}
             </span>
           </label>
           <div className="provider-reason">
-            <AlertIcon size={14} /> PC tools run on the server computer with your user rights. Check the PC steps in
-            the chat. A paired phone can also start them, so only pair devices you trust.
+            <AlertIcon size={14} /> PC tools run on the server computer with your user rights. Each step is shown in
+            the chat with its output. Only use Full access with folders and models you trust.
           </div>
-        </section>
-
-        <section className="card">
-          <div className="card-head">
-            <h2>Phone to computer (remote server)</h2>
-            <p>Use the iPhone app as a remote control for the PC that runs Opus Shell, like OpenCode on your phone.</p>
-          </div>
-          <ol className="guide-steps">
-            <li>Start the Opus Shell desktop app on the PC and keep it open. It listens on your local network (port 3000 or the next free port).</li>
-            <li>
-              On the PC, open a terminal in the Opus Shell folder and run{' '}
-              <code>opus-shell pair --remote http://&lt;PC-address&gt;:3000</code>. Use the PC address on your Wi-Fi,
-              for example <code>http://192.168.1.20:3000</code>.
-            </li>
-            <li>In the iPhone app, scan the QR code (or type the address and the 6-letter code from the terminal).</li>
-            <li>To let the phone ask the AI to change files or run commands on the PC, turn on PC access above and set the workspace folder.</li>
-            <li>
-              For use over the internet, put the server behind HTTPS (Caddy, nginx or Cloudflare Tunnel) and give the
-              HTTPS address to <code>--remote</code>.
-            </li>
-          </ol>
-          <p className="hint">
-            Only paired devices can send requests. The full guide is in{' '}
-            <a
-              href="https://github.com/rayband966-boop/opus-shell/blob/main/docs/PHONE-TO-PC.md"
-              target="_blank"
-              rel="noreferrer noopener"
-            >
-              docs/PHONE-TO-PC.md
-            </a>
-            .
-          </p>
         </section>
 
         <section className="card">
