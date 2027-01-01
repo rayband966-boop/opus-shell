@@ -123,8 +123,8 @@
     try { j = await res2.json(); } catch (e) { throw httpError(502, 'BAD_RESPONSE', m.name + ' returned a response that is not JSON.'); }
     var data = (j && (j.data || j.models)) || [];
     if (!Array.isArray(data)) return [];
-    return data.filter(function (x) { return typeof x.id === 'string' && x.id; })
-      .filter(function (x) { return id === 'openrouter' ? openrouterFree(x) : true; })
+    var list = data.filter(function (x) { return typeof x.id === 'string' && x.id; })
+      .filter(function (x) { return id === 'openrouter' ? (openrouterFree(x) || x.id === 'openrouter/free') : true; })
       .map(function (x) {
         var mid = x.id;
         if (id === 'gemini') mid = mid.replace(/^models\//, '');
@@ -132,10 +132,15 @@
         var ctx = typeof x.context_length === 'number' && x.context_length > 0 ? x.context_length : undefined;
         return {
           id: mid, name: name === mid ? mid : name + ' (' + mid + ')', provider: id,
-          description: ctx ? Math.round(ctx / 1000) + 'K context' : id === 'openrouter' ? 'Free model' : undefined,
+          description: mid === 'openrouter/free' ? 'Picks an available free model for each reply' : ctx ? Math.round(ctx / 1000) + 'K context' : id === 'openrouter' ? 'Free model' : undefined,
           contextLength: ctx, free: true, local: id === 'custom'
         };
       });
+    // OpenRouter's automatic free-models router is always offered first.
+    if (id === 'openrouter' && !list.some(function (m) { return m.id === 'openrouter/free'; })) {
+      list.unshift({ id: 'openrouter/free', name: 'Free Models Router (openrouter/free)', provider: 'openrouter', description: 'Picks an available free model for each reply', free: true });
+    }
+    return list;
   }
 
   async function checkProvider(id, s) {
