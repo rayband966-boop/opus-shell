@@ -147,3 +147,135 @@ html {
     bottom: calc(18px + env(safe-area-inset-bottom));
   }
 }
+
+/* ---------- device comfort settings (Settings > Phone) ---------- */
+
+:root {
+  --text-scale: 1;
+}
+html[data-text-size='small'] {
+  --text-scale: 0.9;
+}
+html[data-text-size='large'] {
+  --text-scale: 1.12;
+}
+html[data-text-size='xlarge'] {
+  --text-scale: 1.25;
+}
+
+html[data-show-meta='off'] .msg-model {
+  display: none;
+}
+
+html[data-reduce-motion='on'] *,
+html[data-reduce-motion='on'] *::before,
+html[data-reduce-motion='on'] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (max-width: 900px) {
+  /* Optional sans font on the phone. The default stays serif. */
+  html[data-phone-font='sans'] .brand-name,
+  html[data-phone-font='sans'] .greeting,
+  html[data-phone-font='sans'] .page-title,
+  html[data-phone-font='sans'] .card-head h2,
+  html[data-phone-font='sans'] .chat-title,
+  html[data-phone-font='sans'] .md-h,
+  html[data-phone-font='sans'] .usage-value {
+    font-family: var(--font-sans);
+  }
+
+  /* Text size on the phone. */
+  .brand-name {
+    font-size: calc(24px * var(--text-scale));
+  }
+  .nav-item {
+    font-size: calc(16px * var(--text-scale));
+  }
+  .conv-title {
+    font-size: calc(15px * var(--text-scale));
+  }
+  .chat-title {
+    font-size: calc(18px * var(--text-scale));
+  }
+  .greeting {
+    font-size: calc(30px * var(--text-scale));
+  }
+  .page-title {
+    font-size: calc(24px * var(--text-scale));
+  }
+  .page-sub {
+    font-size: calc(12.5px * var(--text-scale));
+  }
+  .card-head h2 {
+    font-size: calc(18px * var(--text-scale));
+  }
+  .card-head p {
+    font-size: calc(13px * var(--text-scale));
+  }
+  .field {
+    font-size: calc(13.5px * var(--text-scale));
+  }
+  .field > span:first-child,
+  .field-row {
+    font-size: calc(13px * var(--text-scale));
+  }
+  .row-title {
+    font-size: calc(14px * var(--text-scale));
+  }
+  .hint {
+    font-size: calc(12px * var(--text-scale));
+  }
+  .bubble {
+    font-size: calc(15px * var(--text-scale));
+  }
+  .assistant-content {
+    font-size: calc(15px * var(--text-scale));
+  }
+  /* Keep 16px minimum so iOS does not zoom in when the field gets focus. */
+  .composer-input {
+    font-size: max(16px, calc(16px * var(--text-scale)));
+  }
+  .thinking-text {
+    font-size: calc(13px * var(--text-scale));
+  }
+  .msg-action {
+    font-size: calc(12px * var(--text-scale));
+  }
+  .msg-model {
+    font-size: calc(11.5px * var(--text-scale));
+  }
+  .md-code pre {
+    font-size: calc(13px * var(--text-scale));
+  }
+  .md-h1 {
+    font-size: calc(23px * var(--text-scale));
+  }
+  .md-h2 {
+    font-size: calc(20px * var(--text-scale));
+  }
+  .md-h3 {
+    font-size: calc(17.5px * var(--text-scale));
+  }
+  .md-h4 {
+    font-size: calc(16px * var(--text-scale));
+  }
+  .usage-value {
+    font-size: calc(24px * var(--text-scale));
+  }
+}
+
+@media (max-width: 640px) {
+  body {
+    font-size: calc(14.5px * var(--text-scale));
+  }
+  .chat-title {
+    font-size: calc(16.5px * var(--text-scale));
+  }
+  .bubble {
+    font-size: calc(14.5px * var(--text-scale));
+  }
+}
