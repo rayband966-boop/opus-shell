@@ -165,3 +165,315 @@
   font-size: 12px;
   color: var(--text-3);
 }
+
+/* ---------- PC approval cards (ask mode) ---------- */
+
+.approvals {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+  max-width: 600px;
+}
+.approval-card {
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  padding: 11px 13px;
+  background: var(--surface);
+}
+.approval-card.pending {
+  border-color: var(--accent);
+}
+.approval-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.approval-title {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+}
+.approval-tool {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.approval-args {
+  margin: 0 0 9px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--code-bg);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.approval-actions {
+  display: flex;
+  gap: 8px;
+}
+.approval-card.approved .approval-title {
+  color: var(--ok);
+}
+.approval-card.denied .approval-title {
+  color: var(--danger);
+}
+
+/* ---------- phone layout: calm Claude-style mobile UI ---------- */
+
+.sidebar-mobile-bottom {
+  display: none;
+}
+
+.empty-burst {
+  width: auto;
+  height: auto;
+  background: transparent;
+  color: var(--accent);
+  margin-bottom: 20px;
+}
+.empty-burst svg {
+  width: 40px;
+  height: 40px;
+}
+
+@media (max-width: 900px) {
+  [data-theme='dark'] body,
+  [data-theme='dark'] .app {
+    background: #000000;
+  }
+
+  /* Drawer: serif title, big nav rows, list, avatar + New chat pill at the bottom */
+  .sidebar {
+    width: min(340px, 88vw);
+    padding: 18px 14px 12px;
+    gap: 10px;
+  }
+  [data-theme='dark'] .sidebar {
+    background: #141414;
+    border-right: none;
+  }
+  .sidebar-head {
+    padding: 8px 6px 2px;
+  }
+  .brand {
+    padding: 0;
+  }
+  .brand-mark {
+    display: none;
+  }
+  .brand-name {
+    font-size: 30px;
+    font-weight: 600;
+    line-height: 1.1;
+  }
+  .sidebar-close {
+    display: none;
+  }
+  .sidebar > .new-chat {
+    display: none;
+  }
+  .nav {
+    gap: 4px;
+    margin-top: 4px;
+  }
+  .nav-item {
+    height: 48px;
+    padding: 0 8px;
+    gap: 16px;
+    font-size: 17px;
+    font-weight: 500;
+    color: var(--text);
+    border-radius: 12px;
+  }
+  .nav-item.active {
+    background: transparent;
+    font-weight: 600;
+  }
+  .nav-icon svg {
+    width: 21px;
+    height: 21px;
+  }
+  .sidebar-label {
+    padding: 14px 8px 6px;
+    font-size: 13px;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--text-2);
+  }
+  .conv-item {
+    min-height: 44px;
+    border-radius: 12px;
+  }
+  .conv-title {
+    font-size: 15px;
+  }
+  .sidebar-footer {
+    border-top: none;
+    padding-top: 4px;
+    gap: 2px;
+  }
+  .sidebar-mobile-bottom {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 2px 4px;
+  }
+  .sidebar-avatar {
+    flex: none;
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text);
+    background: var(--surface-3);
+    border: 1px solid var(--border-strong);
+  }
+  .new-chat-pill {
+    flex: 1;
+    height: 52px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: var(--text);
+    color: var(--bg);
+    font-size: 17px;
+    font-weight: 650;
+  }
+  .new-chat-pill:active {
+    transform: translateY(1px);
+  }
+
+  /* Chat header: round menu and status buttons, like the phone app */
+  .chat-header {
+    padding: 12px 14px 6px;
+    align-items: center;
+  }
+  .chat-head-main {
+    display: none;
+  }
+  .chat-header .icon-btn {
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .chat-header .status-pill {
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+  }
+  .status-pill .status-text {
+    display: none;
+  }
+  .chat-head-right {
+    margin-left: auto;
+  }
+
+  /* Empty chat: orange burst mark and serif headline, no upgrade pill, no suggestion cards */
+  .empty {
+    padding: 0 14px;
+    justify-content: center;
+    gap: 0;
+  }
+  .empty-burst {
+    margin-bottom: 22px;
+  }
+  .empty-burst svg {
+    width: 46px;
+    height: 46px;
+  }
+  .greeting {
+    font-size: 34px;
+    font-weight: 500;
+    line-height: 1.15;
+    margin: 0;
+  }
+  .empty-sub,
+  .suggestions,
+  .empty-project-note {
+    display: none;
+  }
+
+  /* Composer: one rounded pill with a round attach button and a round send button */
+  .composer-zone {
+    padding: 4px 12px 10px;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .composer {
+    border-radius: 28px;
+    padding: 8px 8px 8px 10px;
+    background: var(--surface-3);
+    border-color: var(--border-strong);
+    gap: 4px;
+  }
+  .composer-input {
+    padding: 9px 8px;
+    font-size: 16px;
+  }
+  .composer-bar {
+    padding: 0;
+    gap: 8px;
+  }
+  .composer-left {
+    gap: 6px;
+  }
+  .composer-left .icon-btn {
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+  }
+  .pill-btn {
+    max-width: 140px;
+    height: 38px;
+    background: transparent;
+    border-color: transparent;
+  }
+  .send-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: var(--text);
+    color: var(--bg);
+  }
+  .send-btn:hover:not(:disabled) {
+    background: var(--text);
+    opacity: 0.9;
+    transform: none;
+  }
+  .send-btn:disabled {
+    background: var(--text);
+    color: var(--bg);
+    opacity: 0.35;
+  }
+  .send-btn.stop {
+    background: var(--text);
+    color: var(--bg);
+  }
+  .messages {
+    padding: 8px 14px 6px;
+  }
+  .approval-card {
+    border-radius: 16px;
+  }
+}
