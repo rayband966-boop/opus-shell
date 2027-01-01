@@ -1,8 +1,9 @@
 name: iOS beta IPA (unsigned)
 
 # Builds an unsigned beta IPA for iPhone on a GitHub-hosted macOS runner.
-# The IPA is added to the release for the current package.json version when
-# that release exists, and is always kept as a workflow artifact.
+# The IPA is added to the release for the current package.json version. If the
+# release does not exist yet, this workflow creates it. The IPA is always
+# kept as a workflow artifact too.
 # An unsigned IPA must be signed on a computer before it can be installed on
 # an iPhone: use Sideloadly, AltStore or a paid Apple Developer certificate.
 #
@@ -104,8 +105,8 @@ jobs:
         run: |
           set -eo pipefail
           VERSION=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' package.json | head -1)
-          if gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release upload "v$VERSION" "ios/$IPA" --clobber
-          else
-            echo "Release v$VERSION not found. The IPA is in the workflow artifacts."
+          TAG="v$VERSION"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Opus Shell $VERSION" --notes-file RELEASE_NOTES.md
           fi
+          gh release upload "$TAG" "ios/$IPA" --clobber
