@@ -697,9 +697,9 @@ test('unknown API routes and bad JSON return clean errors', async () => {
   assert.equal(noConv.status, 404);
 });
 
-test('groq is the default fallback and the fallback answers when the primary provider is down', async () => {
+test('auto is the default fallback and the fallback answers when the primary provider is down', async () => {
   const defaults = await api('GET', '/api/settings');
-  assert.equal(defaults.json.fallbackProvider, 'groq');
+  assert.equal(defaults.json.fallbackProvider, 'auto');
 
   const invalid = await api('PUT', '/api/settings', { fallbackProvider: 'not-a-provider' });
   assert.equal(invalid.status, 400);
@@ -743,11 +743,94 @@ test('groq is the default fallback and the fallback answers when the primary pro
 
   // Restore settings for other tests.
   await api('PUT', '/api/settings', {
-    fallbackProvider: 'groq',
+    fallbackProvider: 'auto',
     ollamaUrl: stub.url,
     customBaseUrl: '',
     model: '',
   });
+});
+
+test('openrouter/free is accepted and a 429 rate limit fails over to the next connected free provider', async () => {
+  stub.reset();
+  const realFetch = globalThis.fetch;
+  const calls: { url: string; model: string }[] = [];
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = typeof input === 'string' ? input : input.url;
+    let model = '';
+    try {
+      model = init?.body ? JSON.parse(String(init.body)).model || '' : '';
+    } catch {
+      model = '';
+    }
+    if (url.startsWith('https://openrouter.ai/api/v1/models')) {
+      return new Response(JSON.stringify({ data: [{ id: 'openrouter/free' }, { id: 'other:free', pricing: { prompt: '0', completion: '0' } }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (url.startsWith('https://openrouter.ai/api/v1/chat/completions')) {
+      calls.push({ url, model });
+      return new Response(JSON.stringify({ error: { message: 'Rate limit exceeded', code: 429 } }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (url.startsWith('https://api.groq.com/openai/v1/models')) {
+      return new Response(JSON.stringify({ data: [{ id: 'llama-3.3-70b-versatile' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (url.startsWith('https://api.groq.com/openai/v1/chat/completions')) {
+      calls.push({ url, model });
+      const sse =
+        `data: ${JSON.stringify({ choices: [{ delta: { content: 'Groq ' } }] })}\n\n` +
+        `data: ${JSON.stringify({ choices: [{ delta: { content: 'reply.' } }] })}\n\n` +
+        'data: [DONE]\n\n';
+      return new Response(sse, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+  try {
+    const saved = await api('PUT', '/api/settings', {
+      provider: 'openrouter',
+      fallbackProvider: 'auto',
+      model: 'openrouter/free',
+      apiKeys: { openrouter: 'sk-or-test-key-1234', groq: 'gsk_test_key_5678' },
+    });
+    assert.equal(saved.status, 200);
+
+    const conv = await api('POST', '/api/conversations', {});
+    const sent = await sendMessage(conv.json.id, { content: 'Hello free router' });
+    assert.equal(sent.status, 200);
+    assert.equal(calls.length, 2, 'openrouter was rate-limited, then groq answered');
+    assert.match(calls[0].url, /openrouter\.ai/);
+    assert.equal(calls[0].model, 'openrouter/free');
+    assert.match(calls[1].url, /api\.groq\.com/);
+    assert.equal(calls[1].model, 'llama-3.3-70b-versatile');
+    const meta = sent.events.find((e) => e.event === 'meta')!.data;
+    assert.equal(meta.provider, 'openrouter');
+    assert.equal(meta.model, 'openrouter/free');
+    const metas = sent.events.filter((e) => e.event === 'meta').map((e) => e.data);
+    assert.equal(metas.length, 2);
+    assert.equal(metas[1].provider, 'groq');
+    assert.equal(metas[1].fallbackFrom.provider, 'openrouter');
+    const text = sent.events.filter((e) => e.event === 'delta').map((e) => e.data.text).join('');
+    assert.equal(text, 'Groq reply.');
+    const done = sent.events.find((e) => e.event === 'done')!.data;
+    assert.equal(done.message.provider, 'groq');
+    assert.equal(done.message.model, 'llama-3.3-70b-versatile');
+  } finally {
+    globalThis.fetch = realFetch;
+    await api('PUT', '/api/settings', {
+      provider: 'ollama',
+      fallbackProvider: 'auto',
+      ollamaUrl: stub.url,
+      customBaseUrl: '',
+      model: '',
+      apiKeys: { openrouter: '', groq: '' },
+    });
+  }
 });
 
 test('serves the client build with SPA fallback when staticDir is set', async () => {
