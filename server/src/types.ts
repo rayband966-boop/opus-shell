@@ -88,8 +88,12 @@ export type PcAccessMode = 'off' | 'ask' | 'full';
 
 export interface StoredSettings {
   provider: ProviderId;
-  /** Provider used when the selected provider does not answer. Empty string turns the fallback off. */
-  fallbackProvider: ProviderId | '';
+  /**
+   * Provider used when the selected provider does not answer or rate-limits (HTTP 429).
+   * 'auto' tries the other connected free providers (OpenRouter, Groq, Gemini).
+   * Empty string turns the fallback off.
+   */
+  fallbackProvider: ProviderId | 'auto' | '';
   model: string;
   ollamaUrl: string;
   customBaseUrl: string;
