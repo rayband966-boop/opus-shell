@@ -30,10 +30,10 @@ The desktop app is a small native window that uses the webview that comes with y
 
 - **Linux Mint / Ubuntu (.deb)**: double-click the file, or run `sudo apt install ./opus-shell_1.5.0_amd64.deb`. Start **Opus Shell** from the application menu (Start menu). Remove it with `sudo apt remove opus-shell-desktop`. The package needs `libwebkit2gtk-4.1-0` (most current desktops already have it).
 - **Linux (tar.gz)**: extract it, open the `OpusShell-desktop-linux-x64` folder, then run `./install.sh` once. It copies the app to `~/.local/opt/opus-shell` and adds **Opus Shell** to the application menu (Start menu). You can also double-click `OpusShell` directly.
-- **Windows**: extract the zip, open `OpusShell-desktop-win32-x64`, then double-click `Install OpusShell.cmd`. It copies the app to `%LOCALAPPDATA%\\Programs\\OpusShell` and adds **Opus Shell** shortcuts to the Desktop and the Start Menu. You can also run `OpusShell.exe` directly. Windows may show a SmartScreen warning because the app has no paid code-signing certificate: choose More info, then Run anyway. WebView2 is already on Windows 10 and 11 in almost all cases; if the window does not open, install the Microsoft Edge WebView2 Runtime.
+- **Windows**: extract the zip, open `OpusShell-desktop-win32-x64`, then double-click `Install OpusShell.cmd`. It copies the app to `%LOCALAPPDATA%\Programs\OpusShell` and adds **Opus Shell** shortcuts to the Desktop and the Start Menu. You can also run `OpusShell.exe` directly. Windows may show a SmartScreen warning because the app has no paid code-signing certificate: choose More info, then Run anyway. WebView2 is already on Windows 10 and 11 in almost all cases; if the window does not open, install the Microsoft Edge WebView2 Runtime.
 - **Just open it.** The app starts its own server on this computer (`http://127.0.0.1:3000/`, or the next free port) and shows it in its own window. It listens on your local network. This computer is always allowed; other computers need a device token.
 - Open **Settings** (or press `Ctrl+,`) to see the **Server** card: connection state, address, app version and data folder. **Check server** tests the server again.
-- App data is stored in `~/.local/share/opus-shell/` on Linux and `%APPDATA%\\Opus Shell\\` on Windows (`opus.db` and `uploads/`). Set `OPUS_DATA_DIR` to use another folder, `OPUS_PORT` to pick a port.
+- App data is stored in `~/.local/share/opus-shell/` on Linux and `%APPDATA%\Opus Shell\` on Windows (`opus.db` and `uploads/`). Set `OPUS_DATA_DIR` to use another folder, `OPUS_PORT` to pick a port.
 - Build the desktop app on the current system with `npm run build:native` (Linux needs `libwebkit2gtk-4.1-dev` and `libgtk-3-dev`). Output goes to `release/native/`. GitHub Actions builds both systems with `.github/workflows/desktop-native.yml`.
 
 ## PC access (files and terminal for every model)
@@ -44,7 +44,7 @@ Open **Settings → PC access** on the computer that runs the server:
    - **Off** - the AI cannot touch files or run commands. This is the default.
    - **Ask for approval** - the AI asks before every single action, even listing a folder or reading a file. Each request appears in the chat with its own **Approve** and **Deny** buttons. Nothing runs until you tap Approve.
    - **Full access** - the AI reads and writes files and runs commands in the workspace folder without asking.
-2. Set the **Workspace folder** to the full path the AI may use, for example `C:\\Users\\you\\projects\\app` or `/home/you/projects/app`.
+2. Set the **Workspace folder** to the full path the AI may use, for example `C:\Users\you\projects\app` or `/home/you/projects/app`.
 3. Click **Save changes**.
 
 The mode is a server setting, so it works the same for **every provider and model** you choose (OpenRouter, Groq, Google Gemini, custom endpoints and Ollama). Then ask in any chat: "List the files here and fix the failing test." The server gives the model four tools: `list_files`, `read_file`, `write_file` and `run_command`.
