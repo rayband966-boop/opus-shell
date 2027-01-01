@@ -1,0 +1,154 @@
+/* Phone polish: safe areas, clean headings, tidy controls. Loaded after styles-black.css. */
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+@media (max-width: 900px) {
+  /* Keep every screen clear of the notch, status bar and home indicator. */
+  .sidebar {
+    width: min(320px, 84vw);
+    padding: calc(12px + env(safe-area-inset-top)) 14px calc(10px + env(safe-area-inset-bottom));
+    gap: 8px;
+  }
+  .brand-name {
+    font-family: var(--font-sans);
+    font-size: 24px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    padding-bottom: 0;
+  }
+  .nav-item {
+    gap: 14px;
+    font-size: 16px;
+  }
+
+  .chat-header {
+    padding: calc(10px + env(safe-area-inset-top)) 14px 8px;
+    gap: 8px;
+  }
+  .chat-header .icon-btn,
+  .chat-header .status-pill {
+    width: 40px;
+    height: 40px;
+  }
+
+  .greeting {
+    font-family: var(--font-sans);
+    font-size: 30px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+
+  .page {
+    padding: calc(12px + env(safe-area-inset-top)) 16px calc(36px + env(safe-area-inset-bottom));
+  }
+  .page-head {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 10px;
+    padding-top: 0;
+    margin-bottom: 18px;
+  }
+  .page-head .icon-btn.mobile-only {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .page-title {
+    font-family: var(--font-sans);
+    font-size: 24px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    margin: 0 0 2px;
+  }
+  .page-sub {
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  .page-head-actions {
+    width: auto;
+    flex: none;
+    padding-top: 0;
+    gap: 8px;
+  }
+  .page-head-actions .btn {
+    height: 34px;
+    padding: 0 13px;
+    border-radius: 999px;
+    font-size: 13px;
+  }
+  .page-head-actions .btn.primary,
+  .page-head-actions .saved-flag + .btn.primary {
+    flex: none;
+  }
+
+  .card {
+    padding: 16px 14px 15px;
+  }
+  .card-head {
+    margin-bottom: 12px;
+  }
+  .card-head h2 {
+    font-family: var(--font-sans);
+    font-size: 17px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    margin: 0 0 3px;
+  }
+  .card-head p {
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .field {
+    margin-bottom: 14px;
+  }
+  .hint {
+    font-size: 12px;
+  }
+
+  /* Segmented controls: one tidy row of equal buttons. */
+  .segmented,
+  .segmented.four {
+    display: flex;
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 12px;
+  }
+  .seg-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 36px;
+    padding: 0 4px;
+    font-size: 12.5px;
+    border-radius: 9px;
+  }
+  [data-theme='dark'] .segmented {
+    background: #141414;
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+  [data-theme='dark'] .seg-btn.active {
+    background: #2c2c2c;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  }
+
+  /* Stop iOS from zooming the page when a field gets focus. */
+  .input,
+  .textarea,
+  select {
+    font-size: 16px;
+  }
+
+  .toaster {
+    bottom: calc(18px + env(safe-area-inset-bottom));
+  }
+}

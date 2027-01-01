@@ -4,6 +4,7 @@ import App from './App';
 import { initServerTarget } from './api';
 import './styles.css';
 import './styles-black.css';
+import './styles-phone.css';
 
 const root = document.getElementById('root');
 if (root) {
