@@ -4,6 +4,14 @@ import type { AppInfo, DesktopServerConfig, KeyName, PcAccessMode, ProviderMeta,
 import { formatTokens } from '../format';
 import { toast } from '../components/toast';
 import { AlertIcon, CheckIcon, MenuIcon, MonitorIcon, MoonIcon, SunIcon } from '../components/Icons';
+import {
+  getDevicePrefs,
+  saveDevicePrefs,
+  type DevicePrefs,
+  type PhoneFont,
+  type ReturnKeyMode,
+  type TextSize,
+} from '../prefs';
 
 interface SettingsViewProps {
   settings: Settings;
@@ -108,6 +116,7 @@ export default function SettingsView({
     gemini: '',
     custom: '',
   });
+  const [prefs, setPrefs] = useState<DevicePrefs>(() => getDevicePrefs());
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; message: string }>>({});
@@ -339,6 +348,27 @@ export default function SettingsView({
     { value: 'dark', label: 'Dark', icon: <MoonIcon size={15} /> },
     { value: 'system', label: 'System', icon: <MonitorIcon size={16} /> },
   ];
+  const textSizeOptions: { value: TextSize; label: string }[] = [
+    { value: 'small', label: 'Small' },
+    { value: 'normal', label: 'Normal' },
+    { value: 'large', label: 'Large' },
+    { value: 'xlarge', label: 'XL' },
+  ];
+  const fontOptions: { value: PhoneFont; label: string }[] = [
+    { value: 'serif', label: 'Serif' },
+    { value: 'sans', label: 'Sans' },
+  ];
+  const returnKeyOptions: { value: ReturnKeyMode; label: string }[] = [
+    { value: 'newline', label: 'New line' },
+    { value: 'send', label: 'Send' },
+  ];
+
+  // Device comfort settings apply at once and are saved on this device.
+  const updatePrefs = (patch: Partial<DevicePrefs>) => {
+    const next = { ...prefs, ...patch };
+    saveDevicePrefs(next);
+    setPrefs(next);
+  };
 
   return (
     <div className="page settings-page">
@@ -385,6 +415,106 @@ export default function SettingsView({
                 {o.label}
               </button>
             ))}
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <h2>Phone</h2>
+            <p>Make the app easier to read and use on the iPhone. These settings are saved on this device and apply at once.</p>
+          </div>
+
+          <div className="field">
+            <span>Text size</span>
+            <div className="segmented four" role="radiogroup" aria-label="Text size">
+              {textSizeOptions.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={prefs.textSize === o.value}
+                  className={`seg-btn${prefs.textSize === o.value ? ' active' : ''}`}
+                  onClick={() => updatePrefs({ textSize: o.value })}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+            <span className="hint">Changes the text size on the phone screen.</span>
+          </div>
+
+          <div className="field">
+            <span>Font</span>
+            <div className="segmented" role="radiogroup" aria-label="Font">
+              {fontOptions.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={prefs.font === o.value}
+                  className={`seg-btn${prefs.font === o.value ? ' active' : ''}`}
+                  onClick={() => updatePrefs({ font: o.value })}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+            <span className="hint">Serif is the default Opus Shell font. Sans uses the phone system font.</span>
+          </div>
+
+          <div className="field">
+            <span>Return key</span>
+            <div className="segmented" role="radiogroup" aria-label="Return key">
+              {returnKeyOptions.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={prefs.returnKey === o.value}
+                  className={`seg-btn${prefs.returnKey === o.value ? ' active' : ''}`}
+                  onClick={() => updatePrefs({ returnKey: o.value })}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+            <span className="hint">
+              On the iPhone keyboard, Return adds a new line by default. Choose Send to send the message with Return.
+            </span>
+          </div>
+
+          <div className="row switch-row">
+            <div>
+              <div className="row-title">Reduce motion</div>
+              <div className="hint">Turns off animations and smooth scrolling.</div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={prefs.reduceMotion}
+              aria-label="Reduce motion"
+              className={`switch${prefs.reduceMotion ? ' on' : ''}`}
+              onClick={() => updatePrefs({ reduceMotion: !prefs.reduceMotion })}
+            >
+              <span className="switch-knob" />
+            </button>
+          </div>
+
+          <div className="row switch-row">
+            <div>
+              <div className="row-title">Show model and token counts</div>
+              <div className="hint">Shows the model name and token count under each reply.</div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={prefs.showMeta}
+              aria-label="Show model and token counts"
+              className={`switch${prefs.showMeta ? ' on' : ''}`}
+              onClick={() => updatePrefs({ showMeta: !prefs.showMeta })}
+            >
+              <span className="switch-knob" />
+            </button>
           </div>
         </section>
 
