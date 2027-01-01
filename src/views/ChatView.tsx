@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Attachment, Conversation, Message, Project, Settings, Status } from '../types';
 import Composer from '../components/Composer';
 import MessageItem from '../components/MessageItem';
-import { EditIcon, MenuIcon, SparkIcon } from '../components/Icons';
+import { EditIcon, MenuIcon } from '../components/Icons';
 import { formatTokens } from '../format';
 
 interface ChatViewProps {
@@ -18,6 +18,7 @@ interface ChatViewProps {
   connected: boolean;
   onSend: (text: string, attachments: Attachment[]) => Promise<boolean>;
   onStop: () => void;
+  onApproval: (messageId: string, approvalId: string, approved: boolean) => void;
   onRetry: () => void;
   onReload: () => void;
   onOpenSidebar: () => void;
@@ -57,6 +58,7 @@ export default function ChatView({
   connected,
   onSend,
   onStop,
+  onApproval,
   onRetry,
   onReload,
   onOpenSidebar,
@@ -221,8 +223,18 @@ export default function ChatView({
 
           {!loading && !loadError && showSuggestions && (
             <div className="empty">
-              <div className="empty-badge">
-                <SparkIcon size={16} />
+              <div className="empty-badge empty-burst" aria-hidden="true">
+                <svg
+                  width="30"
+                  height="30"
+                  viewBox="0 0 30 30"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                >
+                  <path d="M15 3v24M3 15h24M6.5 6.5l17 17M23.5 6.5l-17 17" />
+                </svg>
               </div>
               <h1 className="greeting">
                 {project ? project.name : greeting()}
@@ -259,6 +271,7 @@ export default function ChatView({
               key={m.id}
               message={m}
               streaming={streaming && m.id === lastAssistantId && m.status === 'streaming'}
+              onApproval={(approvalId, approved) => onApproval(m.id, approvalId, approved)}
               onRetry={onRetry}
             />
           ))}
