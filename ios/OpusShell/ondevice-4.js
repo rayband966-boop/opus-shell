@@ -25,9 +25,12 @@
     // health
     if (method === 'GET' && pathname === '/api/health') {
       var ai = await OD.checkProvider(s.provider, s);
-      if (!ai.connected && s.fallbackProvider && s.fallbackProvider !== s.provider) {
-        var fb = await OD.checkProvider(s.fallbackProvider, s);
-        ai = Object.assign({}, ai, { fallback: fb });
+      if (!ai.connected) {
+        var healthCands = OD.fallbackCandidates(s, s.provider);
+        for (var hc = 0; hc < healthCands.length; hc++) {
+          var fb = await OD.checkProvider(healthCands[hc], s);
+          if (fb.connected) { ai = Object.assign({}, ai, { fallback: fb }); break; }
+        }
       }
       return json(200, { ok: true, name: 'Opus Shell', apiVersion: 1, version: APP_VERSION, dataDir: 'This iPhone (on-phone mode)', desktop: false, time: Date.now(), ai: ai });
     }
@@ -67,18 +70,19 @@
       if (status.connected) {
         models = await OD.listModels(provider, s).catch(function () { return []; });
       } else if (!requested) {
-        var fbId = s.fallbackProvider;
-        if (fbId && fbId !== provider) {
+        var fbCands = OD.fallbackCandidates(s, provider);
+        for (var fc = 0; fc < fbCands.length; fc++) {
+          var fbId = fbCands[fc];
           var fbStatus = await OD.checkProvider(fbId, s);
-          if (fbStatus.connected) {
-            var fbModels = await OD.listModels(fbId, s).catch(function () { return []; });
-            if (fbModels.length > 0) {
-              models = fbModels;
-              effective = fbId;
-              fallback = true;
-              connected = true;
-              reason = status.reason + ' Using ' + OD.META[fbId].name + ' as the fallback.';
-            }
+          if (!fbStatus.connected) continue;
+          var fbModels = await OD.listModels(fbId, s).catch(function () { return []; });
+          if (fbModels.length > 0) {
+            models = fbModels;
+            effective = fbId;
+            fallback = true;
+            connected = true;
+            reason = status.reason + ' Using ' + OD.META[fbId].name + ' as the fallback.';
+            break;
           }
         }
       }
@@ -329,7 +333,11 @@
     try {
       var s = OD.settings();
       s.apiKeys.openrouter = String(key || '').trim();
-      if (s.apiKeys.openrouter) s.provider = 'openrouter';
+      if (s.apiKeys.openrouter) {
+        s.provider = 'openrouter';
+        s.model = 'openrouter/free';
+        if (!s.fallbackProvider || s.fallbackProvider === 'groq') s.fallbackProvider = 'auto';
+      }
       OD.saveSettings(s);
       return true;
     } catch (e) {
