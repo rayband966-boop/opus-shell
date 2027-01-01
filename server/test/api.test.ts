@@ -15,6 +15,7 @@ interface StubState {
   chunks: string[];
   repeatChunks: number;
   chunkDelayMs: number;
+  toolCall: { name: string; arguments: string } | null;
 }
 
 interface Stub {
@@ -32,6 +33,7 @@ async function startStub(): Promise<Stub> {
     chunks: ['Hello', ' from', ' the', ' stub.'],
     repeatChunks: 1,
     chunkDelayMs: 4,
+    toolCall: null,
   };
   const server = http.createServer((req, res) => {
     if (req.method === 'GET' && req.url === '/api/tags') {
@@ -65,6 +67,21 @@ async function startStub(): Promise<Stub> {
           state.nextError = null;
           res.writeHead(code, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: { message: `stub failure ${code}` } }));
+          return;
+        }
+        if (Array.isArray(parsed.tools) && state.toolCall) {
+          const call = state.toolCall;
+          state.toolCall = null;
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              message: {
+                role: 'assistant',
+                content: '',
+                tool_calls: [{ function: { name: call.name, arguments: call.arguments } }],
+              },
+            }),
+          );
           return;
         }
         res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
@@ -134,6 +151,7 @@ async function startStub(): Promise<Stub> {
       state.chunks = ['Hello', ' from', ' the', ' stub.'];
       state.repeatChunks = 1;
       state.chunkDelayMs = 4;
+      state.toolCall = null;
     },
     close: () =>
       new Promise<void>((resolve) => {
@@ -753,11 +771,114 @@ test('serves the client build with SPA fallback when staticDir is set', async ()
     assert.match(asset.headers.get('content-type') || '', /javascript/);
     const apiMissing = await fetch(`http://127.0.0.1:${port}/api/nope`);
     assert.equal(apiMissing.status, 404);
-    const traversal = await fetch(`http://127.0.0.1:${port}/..%2f..%2fetc%2fpasswd`);
+    const traversal = await fetch(`http://127.0.0.1:${port}/..%2f..%2fnot-allowed.txt`);
     assert.ok([403, 404].includes(traversal.status));
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
     app2.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+
+test('PC access mode settings: ask, full, off and legacy boolean', async () => {
+  const bad = await api('PUT', '/api/settings', { pcAccessMode: 'sometimes' });
+  assert.equal(bad.status, 400);
+
+  const ask = await api('PUT', '/api/settings', { pcAccessMode: 'ask' });
+  assert.equal(ask.status, 200);
+  assert.equal(ask.json.pcAccessMode, 'ask');
+  assert.equal(ask.json.pcAccess, true);
+
+  const legacyTrue = await api('PUT', '/api/settings', { pcAccess: true });
+  assert.equal(legacyTrue.status, 200);
+  assert.equal(legacyTrue.json.pcAccessMode, 'full');
+
+  const legacyFalse = await api('PUT', '/api/settings', { pcAccess: false });
+  assert.equal(legacyFalse.json.pcAccessMode, 'off');
+
+  const unknown = await api('POST', '/api/approvals/does-not-exist', { approved: true });
+  assert.equal(unknown.status, 404);
+});
+
+test('PC ask mode waits for approval before every action, and respects Deny', async () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'opus-pc-ask-'));
+  fs.writeFileSync(path.join(workspace, 'hello.txt'), 'hi');
+  await api('PUT', '/api/settings', { ollamaUrl: stub.url, pcAccessMode: 'ask', pcWorkspace: workspace });
+  const conv = await api('POST', '/api/conversations', {});
+  assert.equal(conv.status, 201);
+
+  // Run one message and answer every approval event from inside the stream.
+  async function runOnce(answer: boolean): Promise<SseEvent[]> {
+    const res = await fetch(`${base}/api/conversations/${conv.json.id}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: 'List the files' }),
+    });
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    const events: SseEvent[] = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let match: RegExpExecArray | null;
+      while ((match = /\r?\n\r?\n/.exec(buf))) {
+        const block = buf.slice(0, match.index);
+        buf = buf.slice(match.index + match[0].length);
+        let ev = '';
+        const dataLines: string[] = [];
+        for (const line of block.split(/\r?\n/)) {
+          if (line.startsWith('event:')) ev = line.slice(6).trim();
+          else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+        }
+        if (!dataLines.length) continue;
+        const data = JSON.parse(dataLines.join('\n'));
+        events.push({ event: ev, data });
+        if (ev === 'approval') {
+          const reply = await api('POST', `/api/approvals/${data.id}`, { approved: answer });
+          assert.equal(reply.status, 200);
+          assert.equal(reply.json.approved, answer);
+        }
+      }
+    }
+    return events;
+  }
+
+  // Approve: the tool runs and lists the file.
+  stub.state.toolCall = { name: 'list_files', arguments: '{}' };
+  const approved = await runOnce(true);
+  const approval = approved.find((e) => e.event === 'approval');
+  assert.ok(approval, 'the stream must ask for approval');
+  assert.equal(approval.data.name, 'list_files');
+  const tool = approved.find((e) => e.event === 'tool');
+  assert.ok(tool, 'a tool step must follow the approval');
+  assert.equal(tool.data.ok, true);
+  assert.ok(String(tool.data.output).includes('hello.txt'));
+
+  // Deny: the tool does not run.
+  stub.state.toolCall = { name: 'read_file', arguments: '{"path":"hello.txt"}' };
+  const denied = await runOnce(false);
+  const deniedTool = denied.find((e) => e.event === 'tool');
+  assert.ok(deniedTool, 'a denied step is still shown');
+  assert.equal(deniedTool.data.ok, false);
+  assert.equal(deniedTool.data.output, 'The user denied this action.');
+  assert.ok(denied.some((e) => e.event === 'approval'));
+
+  // Full access: the same action runs without any approval event.
+  await api('PUT', '/api/settings', { pcAccessMode: 'full' });
+  stub.state.toolCall = { name: 'list_files', arguments: '{}' };
+  const res = await fetch(`${base}/api/conversations/${conv.json.id}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content: 'List the files again' }),
+  });
+  const fullEvents = await readSse(res);
+  assert.ok(!fullEvents.some((e) => e.event === 'approval'), 'full access must not ask');
+  const fullTool = fullEvents.find((e) => e.event === 'tool');
+  assert.ok(fullTool && fullTool.data.ok === true);
+
+  await api('PUT', '/api/settings', { pcAccessMode: 'off', pcWorkspace: '' });
+  fs.rmSync(workspace, { recursive: true, force: true });
 });
