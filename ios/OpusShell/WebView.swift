@@ -1,17 +1,14 @@
 import SwiftUI
 import WebKit
 
-// The bundled web client in on-phone mode is served from this scheme.
+// The bundled web client is served from this scheme. Everything runs on the phone.
 let opusLocalAppURL = URL(string: "opuslocal://app/index.html")!
 
-// Injected into the web client in the iPhone app. The web client shows the same
-// "Sign in with OpenRouter" button as the desktop app. The iPhone app has no
-// desktop server switch, so the desktop-only server calls return a clear
-// message and the Settings server-address control is hidden.
+// Injected into the web client. The web client shows a "Sign in with OpenRouter"
+// button; the phone app handles it and saves the key in the phone's own settings.
 private let bridgeScript = """
 (function () {
   var pending = null;
-  var desktopOnly = 'Remote server switching is in the desktop app.';
   window.__opusOpenRouterLoginDone = function (result) {
     if (pending) { var resolve = pending; pending = null; resolve(result); }
   };
@@ -21,10 +18,10 @@ private let bridgeScript = """
       return Promise.resolve({ remoteUrl: '', localUrl: window.location.origin });
     },
     setRemoteServer: function () {
-      return Promise.resolve({ ok: false, error: desktopOnly });
+      return Promise.resolve({ ok: false, error: 'This phone app runs on the phone only.' });
     },
     testRemoteServer: function () {
-      return Promise.resolve({ ok: false, message: desktopOnly });
+      return Promise.resolve({ ok: false, message: 'This phone app runs on the phone only.' });
     },
     openRouterLogin: function () {
       return new Promise(function (resolve) {
@@ -39,29 +36,12 @@ private let bridgeScript = """
       });
     }
   };
-  var css = '.server-card .field:has(.segmented[aria-label="Server address"]){display:none}';
-  function addStyle() {
-    if (document.getElementById('opus-ios-style')) return;
-    var s = document.createElement('style');
-    s.id = 'opus-ios-style';
-    s.textContent = css;
-    (document.head || document.documentElement).appendChild(s);
-  }
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', addStyle);
-  } else {
-    addStyle();
-  }
 })();
 """
 
 struct WebView: UIViewRepresentable {
-    /// Server address (paired mode) or opuslocal://app/index.html (on-phone mode).
+    /// opuslocal://app/index.html - the web client bundled in the app.
     let url: URL
-    /// Device token from QR pairing (paired mode). Empty in on-phone mode.
-    let token: String
-    /// True when chats, keys and settings live on this phone.
-    let onDevice: Bool
     let reloadToken: Int
 
     func makeCoordinator() -> Coordinator {
@@ -76,29 +56,26 @@ struct WebView: UIViewRepresentable {
         controller.addUserScript(
             WKUserScript(source: bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         )
-        if onDevice {
-            for name in ["ondevice-1", "ondevice-2", "ondevice-3", "ondevice-4"] {
-                if let path = Bundle.main.path(forResource: name, ofType: "js"),
-                   let source = try? String(contentsOfFile: path, encoding: .utf8) {
-                    controller.addUserScript(
-                        WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
-                    )
-                }
+        for name in ["ondevice-1", "ondevice-2", "ondevice-3", "ondevice-4"] {
+            if let path = Bundle.main.path(forResource: name, ofType: "js"),
+               let source = try? String(contentsOfFile: path, encoding: .utf8) {
+                controller.addUserScript(
+                    WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+                )
             }
-            let scheme = LocalSchemeHandler(webRoot: Bundle.main.resourceURL?.appendingPathComponent("web"))
-            config.setURLSchemeHandler(scheme, forURLScheme: "opuslocal")
-            context.coordinator.schemeHandler = scheme
-        } else if !token.isEmpty {
-            controller.addUserScript(
-                WKUserScript(source: Self.tokenScript(token), injectionTime: .atDocumentStart, forMainFrameOnly: true)
-            )
         }
+        let scheme = LocalSchemeHandler(webRoot: Bundle.main.resourceURL?.appendingPathComponent("web"))
+        config.setURLSchemeHandler(scheme, forURLScheme: "opuslocal")
+        context.coordinator.schemeHandler = scheme
         controller.add(context.coordinator, name: "opusOpenRouterLogin")
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
+        webView.isOpaque = false
+        webView.backgroundColor = .black
+        webView.scrollView.backgroundColor = .black
         context.coordinator.schemeHandler?.webView = webView
         context.coordinator.webView = webView
         context.coordinator.lastURL = url
@@ -113,32 +90,6 @@ struct WebView: UIViewRepresentable {
             context.coordinator.lastToken = reloadToken
             webView.load(URLRequest(url: url))
         }
-    }
-
-    // Adds the paired device token (X-Opus-Token header) to every API request.
-    // The server also accepts the token as the opus_token cookie.
-    private static func tokenScript(_ token: String) -> String {
-        let escaped = token
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "\n", with: "")
-            .replacingOccurrences(of: "\r", with: "")
-        return """
-        (function () {
-          var token = "\(escaped)";
-          var realFetch = window.fetch ? window.fetch.bind(window) : null;
-          if (!realFetch || !token) return;
-          window.fetch = function (input, init) {
-            init = init || {};
-            var headers = new Headers(init.headers || (input && input.headers) || undefined);
-            if (!headers.has('X-Opus-Token')) headers.set('X-Opus-Token', token);
-            var next = {};
-            for (var k in init) next[k] = init[k];
-            next.headers = headers;
-            return realFetch(input, next);
-          };
-        })();
-        """
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
@@ -159,14 +110,6 @@ struct WebView: UIViewRepresentable {
                 sendResult(["ok": false, "message": "Could not open the OpenRouter sign-in page."], reload: false)
                 return
             }
-            let defaults = UserDefaults.standard
-            let onDevice = (defaults.string(forKey: "appMode") ?? "") == "phone"
-            let serverURL = (defaults.string(forKey: "serverURL") ?? "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if !onDevice && serverURL.isEmpty {
-                sendResult(["ok": false, "message": "Open the Opus Shell server first, then try again."], reload: false)
-                return
-            }
             let flow = OpenRouterAuth()
             auth = flow
             flow.start(presenter: presenter) { [weak self] outcome in
@@ -178,16 +121,12 @@ struct WebView: UIViewRepresentable {
                     self.sendResult(payload, reload: false)
                     return
                 }
-                if onDevice {
-                    self.saveOnDeviceKey(key)
-                } else {
-                    self.saveRemoteKey(key, serverURL: serverURL)
-                }
+                self.saveKey(key)
             }
         }
 
-        // On-phone mode: save the key in the phone's own settings.
-        private func saveOnDeviceKey(_ key: String) {
+        // Save the key in the phone's own settings.
+        private func saveKey(_ key: String) {
             guard let webView else { return }
             let data = (try? JSONSerialization.data(withJSONObject: [key])) ?? Data("[]".utf8)
             let json = String(data: data, encoding: .utf8) ?? "[]"
@@ -211,42 +150,6 @@ struct WebView: UIViewRepresentable {
                     )
                 }
             }
-        }
-
-        // Paired mode: save the key into the settings of the paired server.
-        private func saveRemoteKey(_ key: String, serverURL: String) {
-            let base = serverURL.hasSuffix("/") ? String(serverURL.dropLast()) : serverURL
-            guard let url = URL(string: base + "/api/settings") else {
-                sendResult(["ok": false, "message": "Could not save the OpenRouter key: the server address is not valid."], reload: false)
-                return
-            }
-            let token = UserDefaults.standard.string(forKey: "deviceToken") ?? ""
-            let body: [String: Any] = [
-                "provider": "openrouter",
-                "apiKeys": ["openrouter": key],
-            ]
-            var req = URLRequest(url: url)
-            req.httpMethod = "PUT"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.setValue("application/json", forHTTPHeaderField: "Accept")
-            if !token.isEmpty {
-                req.setValue(token, forHTTPHeaderField: "X-Opus-Token")
-            }
-            req.timeoutInterval = 15
-            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            URLSession.shared.dataTask(with: req) { [weak self] _, response, error in
-                guard let self else { return }
-                if error != nil {
-                    self.sendResult(["ok": false, "message": "Could not reach the Opus Shell server to save the OpenRouter key."], reload: false)
-                    return
-                }
-                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                if !(200...299).contains(status) {
-                    self.sendResult(["ok": false, "message": "The Opus Shell server did not accept the OpenRouter key (HTTP \(status))."], reload: false)
-                    return
-                }
-                self.sendResult(["ok": true, "message": "Signed in to OpenRouter. Free OpenRouter models are now available."], reload: true)
-            }.resume()
         }
 
         private func sendResult(_ payload: [String: Any], reload: Bool) {
