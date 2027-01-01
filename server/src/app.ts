@@ -11,6 +11,7 @@ import {
   ProviderError,
   checkProvider,
   effectiveBaseUrl,
+  fallbackCandidates,
   isAborted,
   listModels,
   providerMeta,
@@ -278,10 +279,15 @@ function sanitizeSettingsPatch(current: StoredSettings, body: Record<string, unk
     next.provider = body.provider as ProviderId;
   }
   if (body.fallbackProvider !== undefined) {
-    if (typeof body.fallbackProvider !== 'string' || (body.fallbackProvider !== '' && !PROVIDER_IDS.includes(body.fallbackProvider as ProviderId))) {
-      throw new HttpError(400, 'INVALID_SETTING', `fallbackProvider must be empty or one of: ${PROVIDER_IDS.join(', ')}`);
+    if (
+      typeof body.fallbackProvider !== 'string' ||
+      (body.fallbackProvider !== '' &&
+        body.fallbackProvider !== 'auto' &&
+        !PROVIDER_IDS.includes(body.fallbackProvider as ProviderId))
+    ) {
+      throw new HttpError(400, 'INVALID_SETTING', `fallbackProvider must be empty, auto or one of: ${PROVIDER_IDS.join(', ')}`);
     }
-    next.fallbackProvider = body.fallbackProvider as ProviderId | '';
+    next.fallbackProvider = body.fallbackProvider as ProviderId | 'auto' | '';
   }
   if (body.model !== undefined) {
     if (typeof body.model !== 'string') throw new HttpError(400, 'INVALID_SETTING', 'model must be a string.');
@@ -373,16 +379,18 @@ async function pickModel(
 ): Promise<string> {
   const models: ModelInfo[] = await listModels(provider, settings).catch(() => []);
   const ids = models.map((m) => m.id);
+  // OpenRouter's free-models router always works, even when the model list is slow to include it.
+  const allowed = (id: string): boolean => ids.includes(id) || (provider === 'openrouter' && id === 'openrouter/free');
   let model = '';
   if (explicitModel !== undefined && explicitModel !== '') {
-    if (!ids.includes(explicitModel)) {
+    if (!allowed(explicitModel)) {
       throw new HttpError(422, 'MODEL_NOT_FOUND', `The model "${explicitModel}" is not offered by the active provider.`, {
         provider,
         available: ids,
       });
     }
     model = explicitModel;
-  } else if (settings.model && ids.includes(settings.model)) {
+  } else if (settings.model && allowed(settings.model)) {
     model = settings.model;
   } else {
     model = ids[0] ?? '';
@@ -406,29 +414,36 @@ async function resolveModel(
     const model = await pickModel(store, settings, provider, explicitModel);
     return { provider, model, status };
   }
-  // The selected provider is down. Try the fallback provider (Groq by default).
-  const fallbackId = settings.fallbackProvider;
-  if (fallbackId && fallbackId !== provider) {
+  // The selected provider is down. Try each fallback in order: the picked provider
+  // (or, with 'auto', each connected free tier) until one answers.
+  const candidates = fallbackCandidates(settings, provider);
+  let lastReason = '';
+  for (const fallbackId of candidates) {
     const fbStatus = await checkProvider(fallbackId, settings);
-    if (fbStatus.connected) {
-      const model = await pickModel(store, settings, fallbackId, explicitModel);
-      return {
-        provider: fallbackId,
-        model,
-        status: fbStatus,
-        fallbackFrom: { provider, reason: status.reason },
-      };
+    if (!fbStatus.connected) {
+      lastReason = fbStatus.reason;
+      continue;
     }
+    const model = await pickModel(store, settings, fallbackId, explicitModel);
+    return {
+      provider: fallbackId,
+      model,
+      status: fbStatus,
+      fallbackFrom: { provider, reason: status.reason },
+    };
+  }
+  if (candidates.length > 0) {
+    const names = candidates.map((id) => providerMeta(id).name).join(', ');
     throw new HttpError(
       503,
       'AI_DISCONNECTED',
-      `${status.reason} The fallback provider (${providerMeta(fallbackId).name}) also did not answer: ${fbStatus.reason}`,
+      `${status.reason} The fallback provider (${names}) also did not answer: ${lastReason}`,
       {
         provider,
         reason: status.reason,
         baseUrl,
-        fallbackProvider: fallbackId,
-        fallbackReason: fbStatus.reason,
+        fallbackProvider: candidates[0],
+        fallbackReason: lastReason,
       },
     );
   }
@@ -455,8 +470,8 @@ export function createApp(options: AppOptions): App {
     resolved: ResolvedModel,
   ): Promise<void> {
     const settings = store.getStoredSettings();
-    const provider = resolved.provider;
-    const model = resolved.model;
+    let provider = resolved.provider;
+    let model = resolved.model;
 
     res.writeHead(200, { ...SSE_HEADERS, 'Access-Control-Allow-Origin': corsOrigin(req) ?? '*' });
     res.flushHeaders?.();
@@ -494,56 +509,88 @@ export function createApp(options: AppOptions): App {
     try {
       const history = buildTurns(store, conversation.id, assistantId);
       const systemPrompt = buildSystemPrompt(store, settings, conversation, pcOn ? workspace : '');
-      const result = await streamChat(provider, {
-        settings,
-        model,
-        systemPrompt,
-        turns: history,
-        signal: ac.signal,
-        toolLoop: pcOn
-          ? {
-              workspace,
-              onTool: (step) => {
-                toolSteps.push(step);
-                sendSse(res, 'tool', step);
-              },
-              // Ask mode: every single action waits for the user's yes or no.
-              requireApproval:
-                pcMode === 'ask'
-                  ? (name, args) =>
-                      new Promise<boolean>((resolve) => {
-                        if (clientClosed || ac.signal.aborted) {
-                          resolve(false);
-                          return;
-                        }
-                        const id = randomUUID();
-                        let settled = false;
-                        const finish = (approved: boolean) => {
-                          if (settled) return;
-                          settled = true;
-                          clearTimeout(timer);
-                          pendingApprovals.delete(id);
-                          resolve(approved);
-                        };
-                        const timer = setTimeout(() => finish(false), 10 * 60 * 1000);
-                        pendingApprovals.set(id, finish);
-                        approvalIds.push(id);
-                        sendSse(res, 'approval', { id, name, args });
-                      })
-                  : undefined,
+      const triedProviders: ProviderId[] = [provider];
+      let result: Awaited<ReturnType<typeof streamChat>> | null = null;
+      for (;;) {
+        try {
+          result = await streamChat(provider, {
+            settings,
+            model,
+            systemPrompt,
+            turns: history,
+            signal: ac.signal,
+            toolLoop: pcOn
+              ? {
+                  workspace,
+                  onTool: (step) => {
+                    toolSteps.push(step);
+                    sendSse(res, 'tool', step);
+                  },
+                  // Ask mode: every single action waits for the user's yes or no.
+                  requireApproval:
+                    pcMode === 'ask'
+                      ? (name, args) =>
+                          new Promise<boolean>((resolve) => {
+                            if (clientClosed || ac.signal.aborted) {
+                              resolve(false);
+                              return;
+                            }
+                            const id = randomUUID();
+                            let settled = false;
+                            const finish = (approved: boolean) => {
+                              if (settled) return;
+                              settled = true;
+                              clearTimeout(timer);
+                              pendingApprovals.delete(id);
+                              resolve(approved);
+                            };
+                            const timer = setTimeout(() => finish(false), 10 * 60 * 1000);
+                            pendingApprovals.set(id, finish);
+                            approvalIds.push(id);
+                            sendSse(res, 'approval', { id, name, args });
+                          })
+                      : undefined,
+                }
+              : undefined,
+            onDelta: (delta) => {
+              if (delta.reasoning) {
+                reasoning += delta.reasoning;
+                sendSse(res, 'reasoning', { text: delta.reasoning });
+              }
+              if (delta.text) {
+                text += delta.text;
+                sendSse(res, 'delta', { text: delta.text });
+              }
+            },
+          });
+          break;
+        } catch (err) {
+          // Free-tier failover: on HTTP 429 before any text, try the other connected free providers.
+          const rateLimited = err instanceof ProviderError && (err.status === 429 || err.code === 'RATE_LIMIT');
+          if (!rateLimited || text || reasoning || clientClosed || ac.signal.aborted) throw err;
+          let nextProvider: ProviderId | null = null;
+          let nextModel = '';
+          for (const candidate of fallbackCandidates(settings, provider)) {
+            if (triedProviders.includes(candidate)) continue;
+            triedProviders.push(candidate);
+            const candidateStatus = await checkProvider(candidate, settings).catch(() => null);
+            if (!candidateStatus?.connected) continue;
+            try {
+              nextModel = await pickModel(store, settings, candidate, undefined);
+            } catch {
+              continue;
             }
-          : undefined,
-        onDelta: (delta) => {
-          if (delta.reasoning) {
-            reasoning += delta.reasoning;
-            sendSse(res, 'reasoning', { text: delta.reasoning });
+            nextProvider = candidate;
+            break;
           }
-          if (delta.text) {
-            text += delta.text;
-            sendSse(res, 'delta', { text: delta.text });
-          }
-        },
-      });
+          if (!nextProvider) throw err;
+          const fallbackFrom = { provider, reason: describeError(err).message };
+          provider = nextProvider;
+          model = nextModel;
+          sendSse(res, 'meta', { provider, model, fallbackFrom });
+        }
+      }
+      if (!result) throw new ProviderError('EMPTY_RESPONSE', 'The provider did not return a reply.');
       usage = result.usage ?? null;
       // Safety: if a provider returned text without deltas, forward it once.
       if (!text && result.text) {
@@ -832,8 +879,14 @@ export function createApp(options: AppOptions): App {
       const settings = store.getStoredSettings();
       const status = await checkProvider(settings.provider, settings);
       let ai: ProviderStatus & { fallback?: ProviderStatus } = status;
-      if (!status.connected && settings.fallbackProvider && settings.fallbackProvider !== settings.provider) {
-        ai = { ...status, fallback: await checkProvider(settings.fallbackProvider, settings) };
+      if (!status.connected) {
+        for (const fallbackId of fallbackCandidates(settings, settings.provider)) {
+          const fbStatus = await checkProvider(fallbackId, settings);
+          if (fbStatus.connected) {
+            ai = { ...status, fallback: fbStatus };
+            break;
+          }
+        }
       }
       sendJson(res, 200, {
         ok: true,
@@ -924,19 +977,18 @@ export function createApp(options: AppOptions): App {
       if (status.connected) {
         models = await listModels(provider, settings).catch(() => []);
       } else if (!requested) {
-        // The active provider is down. Report the fallback provider's live models if it answers.
-        const fallbackId = settings.fallbackProvider;
-        if (fallbackId && fallbackId !== provider) {
+        // The active provider is down. Report the first fallback that answers with real models.
+        for (const fallbackId of fallbackCandidates(settings, provider)) {
           const fbStatus = await checkProvider(fallbackId, settings);
-          if (fbStatus.connected) {
-            const fbModels = await listModels(fallbackId, settings).catch(() => []);
-            if (fbModels.length > 0) {
-              models = fbModels;
-              effectiveProvider = fallbackId;
-              fallback = true;
-              connected = true;
-              reason = `${status.reason} Using ${providerMeta(fallbackId).name} as the fallback.`;
-            }
+          if (!fbStatus.connected) continue;
+          const fbModels = await listModels(fallbackId, settings).catch(() => []);
+          if (fbModels.length > 0) {
+            models = fbModels;
+            effectiveProvider = fallbackId;
+            fallback = true;
+            connected = true;
+            reason = `${status.reason} Using ${providerMeta(fallbackId).name} as the fallback.`;
+            break;
           }
         }
       }
