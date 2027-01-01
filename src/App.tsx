@@ -17,6 +17,12 @@ import Sidebar from './components/Sidebar';
 import ModelPicker from './components/ModelPicker';
 import Toaster from './components/Toaster';
 import { toast } from './components/toast';
+import {
+  consumeOpenRouterCallback,
+  getStoredOpenRouterKey,
+  startOpenRouterAuth,
+  takeOpenRouterReturnHash,
+} from './openrouter-oauth';
 import ChatView from './views/ChatView';
 import SettingsView from './views/SettingsView';
 import ProjectsView from './views/ProjectsView';
@@ -49,6 +55,14 @@ function resolveTheme(choice: ThemeChoice): 'light' | 'dark' {
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   }
   return choice;
+}
+
+// OpenRouter chats work right away with its automatic free-models router.
+function defaultModelFor(provider: string, modelIds: string[]): string | null {
+  if (provider === 'openrouter' && (modelIds.length === 0 || modelIds.includes('openrouter/free'))) {
+    return 'openrouter/free';
+  }
+  return modelIds[0] ?? null;
 }
 
 function applyTheme(choice: ThemeChoice): void {
@@ -157,21 +171,52 @@ export default function App() {
     setBooting(true);
     setBootError(null);
     try {
-      const [s, st, convs, projs, mems] = await Promise.all([
-        api.getSettings(),
+      // Finish an OpenRouter "Connect in 1 click" sign-in when OpenRouter sends us back with ?code=.
+      const callback = await consumeOpenRouterCallback().catch(() => null);
+      const returnHash = callback ? takeOpenRouterReturnHash() : '';
+      if (callback && 'error' in callback) {
+        toast(callback.error, 'error');
+      } else if (callback && 'key' in callback) {
+        try {
+          const before = await api.getSettings();
+          const patch: SettingsPatch = { provider: 'openrouter', model: 'openrouter/free' };
+          if (!before.fallbackProvider || before.fallbackProvider === 'groq') patch.fallbackProvider = 'auto';
+          await api.updateSettings(patch, { openrouter: callback.key });
+          toast('Connected to OpenRouter. Free models are ready.', 'success');
+        } catch (e: any) {
+          toast(e?.message || 'Could not save the OpenRouter key.', 'error');
+        }
+      }
+
+      let s = await api.getSettings();
+      // Use the key kept in this browser/device after the sign-in is already done.
+      if (!s.hasKeys.openrouter) {
+        const savedKey = getStoredOpenRouterKey();
+        if (savedKey) {
+          try {
+            s = await api.updateSettings({}, { openrouter: savedKey });
+          } catch {
+            /* keep going without the stored key */
+          }
+        }
+      }
+      const [st, convs, projs, mems] = await Promise.all([
         api.getStatus().catch(() => null),
         api.listConversations().catch(() => [] as Conversation[]),
         api.listProjects().catch(() => [] as Project[]),
         api.listMemories().catch(() => [] as Memory[]),
       ]);
-      // If the active provider is live but no offered model is saved yet, pick its first real model.
+      // If the active provider is live but no offered model is saved yet, pick a good default.
       let sFinal = s;
       if (st && st.connected && st.models.length > 0 && !st.models.some((m) => m.id === s.model)) {
-        try {
-          sFinal = await api.updateSettings({ model: st.models[0].id });
-          st.model = sFinal.model;
-        } catch {
-          /* keep going without a preselected model */
+        const pick = defaultModelFor(st.provider, st.models.map((m) => m.id));
+        if (pick) {
+          try {
+            sFinal = await api.updateSettings({ model: pick });
+            st.model = sFinal.model;
+          } catch {
+            /* keep going without a preselected model */
+          }
         }
       }
       settingsRef.current = sFinal;
@@ -184,6 +229,7 @@ export default function App() {
       const r = parseHash();
       setRoute(r);
       if (r.name === 'chat' && r.id) void loadConversation(r.id);
+      if (returnHash && window.location.hash !== returnHash) window.location.hash = returnHash;
     } catch (e: any) {
       setBootError(e?.message || 'Could not load Opus Shell.');
     } finally {
@@ -228,17 +274,26 @@ export default function App() {
     }
   }, []);
 
-  // Reload settings and status after an OpenRouter sign-in saved a key in the main process.
+  // Reload settings and status after an OpenRouter sign-in saved a key (native bridge or browser PKCE).
+  // OpenRouter then works at once: free-models router as the model, automatic free-tier failover.
   const refreshAfterLogin = useCallback(async (): Promise<Settings | null> => {
     try {
       let s = await api.getSettings();
+      if (s.hasKeys.openrouter) {
+        const patch: SettingsPatch = { provider: 'openrouter', model: 'openrouter/free' };
+        if (!s.fallbackProvider || s.fallbackProvider === 'groq') patch.fallbackProvider = 'auto';
+        s = await api.updateSettings(patch);
+      }
       const st = await api.getStatus().catch(() => null);
       if (st && st.connected && st.models.length > 0 && !st.models.some((m) => m.id === s.model)) {
-        try {
-          s = await api.updateSettings({ model: st.models[0].id });
-          st.model = s.model;
-        } catch {
-          /* keep going without a preselected model */
+        const pick = defaultModelFor(st.provider, st.models.map((m) => m.id));
+        if (pick) {
+          try {
+            s = await api.updateSettings({ model: pick });
+            st.model = s.model;
+          } catch {
+            /* keep going without a preselected model */
+          }
         }
       }
       settingsRef.current = s;
@@ -274,6 +329,25 @@ export default function App() {
       setSigningInOpenRouter(false);
     }
   }, [navigate, refreshAfterLogin]);
+
+  // Settings "Connect in 1 click": use the native bridge when the app has one (iPhone),
+  // otherwise OAuth PKCE in the browser. No server or app API key is needed.
+  const connectOpenRouter = useCallback(async () => {
+    if (window.opusDesktop?.openRouterLogin) {
+      await signInOpenRouter();
+      return;
+    }
+    if (signingInOpenRouterRef.current) return;
+    signingInOpenRouterRef.current = true;
+    setSigningInOpenRouter(true);
+    try {
+      await startOpenRouterAuth();
+    } catch (e: any) {
+      signingInOpenRouterRef.current = false;
+      setSigningInOpenRouter(false);
+      toast(e?.message || 'Could not start OpenRouter sign-in.', 'error');
+    }
+  }, [signInOpenRouter]);
 
   const refreshConversations = useCallback(async () => {
     try {
@@ -312,13 +386,15 @@ export default function App() {
     async (patch: SettingsPatch, keys?: Partial<Record<KeyName, string | null>>): Promise<Settings> => {
       let updated = await api.updateSettings(patch, keys);
       const st = await refreshStatus(updated);
-      // If the chosen model is not offered by the active provider, use the first real model it lists.
+      // If the chosen model is not offered by the active provider, use a good default model.
       if (st && st.connected) {
         const offered = Boolean(updated.model) && st.models.some((m) => m.id === updated.model);
-        const first = st.models[0]?.id;
-        if (!offered && first) {
-          updated = await api.updateSettings({ model: first });
-          await refreshStatus(updated);
+        if (!offered) {
+          const pick = defaultModelFor(st.provider, st.models.map((m) => m.id));
+          if (pick) {
+            updated = await api.updateSettings({ model: pick });
+            await refreshStatus(updated);
+          }
         }
       }
       settingsRef.current = updated;
@@ -885,6 +961,8 @@ export default function App() {
             }}
             onSignInOpenRouter={window.opusDesktop?.openRouterLogin ? () => void signInOpenRouter() : undefined}
             signingInOpenRouter={signingInOpenRouter}
+            onConnectOpenRouter={() => void connectOpenRouter()}
+            connectingOpenRouter={signingInOpenRouter}
           />
         )}
       </main>
