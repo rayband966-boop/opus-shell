@@ -84,6 +84,8 @@ export interface MemoryRecord {
   updatedAt: number;
 }
 
+export type PcAccessMode = 'off' | 'ask' | 'full';
+
 export interface StoredSettings {
   provider: ProviderId;
   /** Provider used when the selected provider does not answer. Empty string turns the fallback off. */
@@ -97,8 +99,14 @@ export interface StoredSettings {
   reasoning: ReasoningEffort;
   theme: ThemeSetting;
   memoryEnabled: boolean;
-  /** Let the AI use tools on the computer that runs the server. Off by default. */
-  pcAccess: boolean;
+  /**
+   * PC access mode for every AI model:
+   *   'off'  - no PC tools.
+   *   'ask'  - the app asks the user before every single PC action.
+   *   'full' - the AI runs PC actions without asking.
+   * Off by default.
+   */
+  pcAccessMode: PcAccessMode;
   /** Folder on the server computer that PC tools may use. */
   pcWorkspace: string;
 }
@@ -111,6 +119,8 @@ export interface PublicApiKeyState {
 
 export interface PublicSettings extends Omit<StoredSettings, 'apiKeys'> {
   apiKeys: Record<KeyProviderId, PublicApiKeyState>;
+  /** True when pcAccessMode is 'ask' or 'full' (kept for older clients). */
+  pcAccess: boolean;
 }
 
 export interface ModelInfo {

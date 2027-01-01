@@ -16,16 +16,18 @@
 - New Settings card **PC access (like OpenCode)**: turn on **Let the AI use this PC** and set a workspace folder.
 - The AI gets four tools: `list_files`, `read_file`, `write_file` and `run_command`. Paths outside the workspace are refused, commands have a timeout, and every step appears in the chat in a **PC steps** card with its output.
 - Works with OpenRouter, Groq, Google Gemini, custom OpenAI-compatible endpoints and Ollama (the model must support tool calls).
-- PC access is off by default. A paired phone can use the PC tools when they are on.
+- PC access is off by default. It now has an access mode: **Off**, **Ask for approval** (the AI asks before every single action, even listing a folder or reading a file) and **Full access** (no asking). It works the same for every provider and model.
 
 ## Token usage
 
 - Every reply shows tokens in, out and total. The chat header shows the chat total. **Settings → Token usage** shows totals for the whole server (`GET /api/usage`).
 - Real counts come from OpenRouter, Groq, Gemini and Ollama. Other providers get an estimate, marked with `~`.
 
-## Phone to PC tutorial
+## Phone UI
 
-- New guide: `docs/PHONE-TO-PC.md` (also linked from Settings). It covers starting the server on the PC, finding the PC address, QR pairing with `opus-shell pair --remote`, using PC access from the phone, HTTPS over the internet, and troubleshooting.
+- The iPhone app opens straight into the on-phone experience (no setup screen, no QR pairing). The removed `opus-shell pair --remote` flow did not work.
+- Phone layout follows the calm look: dark black screen, drawer with Chats, Projects and Memory, orange mark and serif greeting on an empty chat, and a rounded composer pill at the bottom. No upgrade pill.
+- PC actions in **Ask for approval** mode show an Approve / Deny card in the chat.
 
 ## Other
 

@@ -30,6 +30,8 @@ export interface StreamChatOptions {
   toolLoop?: {
     workspace: string;
     onTool: (step: ToolStep) => void;
+    /** When set, every tool call waits for the user's answer before it runs. */
+    requireApproval?: (name: string, rawArgs: string) => Promise<boolean>;
     maxSteps?: number;
   };
 }

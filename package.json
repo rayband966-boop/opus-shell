@@ -3,11 +3,7 @@
   "version": "1.5.0",
   "private": true,
   "type": "module",
-  "bin": {
-    "opus-shell": "scripts/pair.mjs"
-  },
   "scripts": {
-    "pair": "node scripts/pair.mjs",
     "dev": "vite",
     "dev:server": "tsx watch server/src/index.ts",
     "build": "tsc --noEmit -p tsconfig.json && vite build",
