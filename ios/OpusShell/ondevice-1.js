@@ -48,7 +48,7 @@
 
   var DEFAULT_SETTINGS = {
     provider: 'openrouter',
-    fallbackProvider: '',
+    fallbackProvider: 'auto',
     model: '',
     ollamaUrl: 'http://localhost:11434',
     customBaseUrl: '',
@@ -62,6 +62,20 @@
 
   function trimSlash(url) {
     return String(url || '').trim().replace(/\/+$/, '');
+  }
+
+  var FREE_FAILOVER_IDS = ['openrouter', 'groq', 'gemini'];
+
+  // Providers to try, in order, when the main provider is down or rate-limits (HTTP 429).
+  function fallbackCandidates(s, primary) {
+    var keys = s.apiKeys || {};
+    var free = FREE_FAILOVER_IDS.filter(function (id) {
+      return id !== primary && Boolean(String(keys[id] || '').trim());
+    });
+    var picked = s.fallbackProvider;
+    if (picked === 'auto') return free;
+    if (!picked || picked === primary) return [];
+    return [picked].concat(free.filter(function (id) { return id !== picked; }));
   }
 
   function newId() {
@@ -134,7 +148,7 @@
       next.provider = body.provider;
     }
     if (body.fallbackProvider !== undefined) {
-      if (typeof body.fallbackProvider !== 'string' || (body.fallbackProvider !== '' && PROVIDER_IDS.indexOf(body.fallbackProvider) < 0)) throw httpError(400, 'INVALID_SETTING', 'fallbackProvider must be empty or one of: ' + PROVIDER_IDS.join(', '));
+      if (typeof body.fallbackProvider !== 'string' || (body.fallbackProvider !== '' && body.fallbackProvider !== 'auto' && PROVIDER_IDS.indexOf(body.fallbackProvider) < 0)) throw httpError(400, 'INVALID_SETTING', 'fallbackProvider must be empty, auto or one of: ' + PROVIDER_IDS.join(', '));
       next.fallbackProvider = body.fallbackProvider;
     }
     if (body.model !== undefined) {
@@ -193,6 +207,6 @@
     MAX_ATTACHMENT_BYTES: MAX_ATTACHMENT_BYTES, META: META,
     newId: newId, httpError: httpError, readJson: readJson, writeJson: writeJson,
     settings: settings, saveSettings: saveSettings, publicSettings: publicSettings, sanitizeSettingsPatch: sanitizeSettingsPatch,
-    trimSlash: trimSlash
+    trimSlash: trimSlash, fallbackCandidates: fallbackCandidates
   };
 })();
