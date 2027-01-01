@@ -22,7 +22,7 @@ import {
   isAbortError,
   isAborted,
 } from './chat-shared';
-import { PC_TOOL_DEFS, executePcTool } from './pc';
+import { PC_TOOL_DEFS, deniedToolStep, executePcTool } from './pc';
 
 function estimateTokenCount(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
@@ -133,7 +133,9 @@ async function streamOllama(opts: StreamChatOptions): Promise<StreamChatResult> 
         for (const call of calls) {
           const rawArgs = call.function?.arguments;
           const argString = typeof rawArgs === 'string' ? rawArgs : JSON.stringify(rawArgs ?? {});
-          const result = await executePcTool(String(call.function?.name), argString, toolLoop.workspace);
+          const name = String(call.function?.name);
+          const allowed = toolLoop.requireApproval ? await toolLoop.requireApproval(name, argString) : true;
+          const result = allowed ? await executePcTool(name, argString, toolLoop.workspace) : deniedToolStep(name, argString);
           steps.push(result);
           toolLoop.onTool(result);
           messages.push({ role: 'tool', content: result.ok ? result.output : `Error: ${result.output}` });
@@ -404,7 +406,12 @@ async function streamOpenAi(id: Exclude<ProviderId, 'ollama'>, opts: StreamChatO
       }));
       messages.push({ role: 'assistant', content: stepText || null, tool_calls: assistantCalls });
       for (const call of assistantCalls) {
-        const result = await executePcTool(call.function.name, call.function.arguments, toolLoop!.workspace);
+        const allowed = toolLoop!.requireApproval
+          ? await toolLoop!.requireApproval(call.function.name, call.function.arguments)
+          : true;
+        const result = allowed
+          ? await executePcTool(call.function.name, call.function.arguments, toolLoop!.workspace)
+          : deniedToolStep(call.function.name, call.function.arguments);
         steps.push(result);
         toolLoop!.onTool(result);
         messages.push({
