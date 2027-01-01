@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent } from 'react';
 import { attachmentUrl, uploadAttachment } from '../api';
 import type { Attachment, Settings } from '../types';
+import { getDevicePrefs } from '../prefs';
 import { AlertIcon, ArrowUpIcon, CloseIcon, FileIcon, ImageIcon, PaperclipIcon, StopIcon } from './Icons';
 import { ModelPill } from './ModelPicker';
 
@@ -121,6 +122,8 @@ export default function Composer({
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      // On the phone, Return adds a new line unless the user picks Send in Settings.
+      if (getDevicePrefs().returnKey !== 'send') return;
       e.preventDefault();
       void submit();
     }
