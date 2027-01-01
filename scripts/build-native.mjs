@@ -270,12 +270,9 @@ if (platform === 'win32') {
   const wv2Dir = path.join(buildDir, 'webview2');
   rmrf(wv2Dir);
   fs.mkdirSync(wv2Dir, { recursive: true });
-  // Extract the package with PowerShell (included on Windows).
-  run('powershell', [
-    '-NoProfile',
-    '-Command',
-    `Expand-Archive -LiteralPath "${wv2Pkg}" -DestinationPath "${wv2Dir}" -Force`,
-  ]);
+  // Extract the package with tar.exe (bsdtar, included in Windows). It can read .zip files.
+  const tarExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+  run(fs.existsSync(tarExe) ? tarExe : 'tar', ['-xf', wv2Pkg, '-C', wv2Dir]);
   const wv2Include = path.join(wv2Dir, 'build', 'native', 'include');
   if (!fs.existsSync(path.join(wv2Include, 'WebView2.h'))) {
     throw new Error('The WebView2 SDK package does not contain WebView2.h.');
