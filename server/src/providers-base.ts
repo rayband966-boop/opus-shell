@@ -21,7 +21,7 @@ export const ENV_KEYS: Record<KeyProviderId, string> = {
 
 export const DEFAULT_SETTINGS: StoredSettings = {
   provider: 'ollama',
-  fallbackProvider: 'groq',
+  fallbackProvider: 'auto',
   model: '',
   ollamaUrl: 'http://localhost:11434',
   customBaseUrl: '',
@@ -134,6 +134,22 @@ export function effectiveApiKey(id: ProviderId, settings: StoredSettings): strin
   const stored = settings.apiKeys[id]?.trim();
   if (stored) return stored;
   return (process.env[ENV_KEYS[id]] || '').trim();
+}
+
+/** Free providers that can answer for each other when one is down or rate-limits. */
+export const FREE_FAILOVER_IDS: ProviderId[] = ['openrouter', 'groq', 'gemini'];
+
+/**
+ * Providers to try, in order, when `primary` is down or returns HTTP 429.
+ * 'auto' uses every other free provider that has a key. A picked provider goes first,
+ * then the other connected free providers, so one rate limit does not stop the chat.
+ */
+export function fallbackCandidates(settings: StoredSettings, primary: ProviderId): ProviderId[] {
+  const free = FREE_FAILOVER_IDS.filter((id) => id !== primary && Boolean(effectiveApiKey(id, settings)));
+  const picked = settings.fallbackProvider;
+  if (picked === 'auto') return free;
+  if (!picked || picked === primary) return [];
+  return [picked, ...free.filter((id) => id !== picked)];
 }
 
 function trimSlash(url: string): string {
@@ -291,9 +307,9 @@ async function listOpenAiModels(
     pricing?: { prompt?: string | number; completion?: string | number };
   }>;
   if (!Array.isArray(data)) return [];
-  return data
+  const list: ModelInfo[] = data
     .filter((m) => typeof m?.id === 'string' && m.id)
-    .filter((m) => (id === 'openrouter' ? openrouterFree(m) : true))
+    .filter((m) => (id === 'openrouter' ? openrouterFree(m) || m.id === 'openrouter/free' : true))
     .map((m) => {
       let modelId = m.id as string;
       if (id === 'gemini') modelId = modelId.replace(/^models\//, '');
@@ -303,12 +319,30 @@ async function listOpenAiModels(
         id: modelId,
         name: name === modelId ? modelId : `${name} (${modelId})`,
         provider: id,
-        description: contextLength ? `${Math.round(contextLength / 1000)}K context` : id === 'openrouter' ? 'Free model' : undefined,
+        description:
+          modelId === 'openrouter/free'
+            ? 'Picks an available free model for each reply'
+            : contextLength
+              ? `${Math.round(contextLength / 1000)}K context`
+              : id === 'openrouter'
+                ? 'Free model'
+                : undefined,
         contextLength,
         free: true,
         local: id === 'custom',
       };
     });
+  // OpenRouter's automatic free-models router is always offered first.
+  if (id === 'openrouter' && !list.some((m) => m.id === 'openrouter/free')) {
+    list.unshift({
+      id: 'openrouter/free',
+      name: 'Free Models Router (openrouter/free)',
+      provider: 'openrouter',
+      description: 'Picks an available free model for each reply',
+      free: true,
+    });
+  }
+  return list;
 }
 
 export async function listModels(id: ProviderId, settings: StoredSettings, signal?: AbortSignal): Promise<ModelInfo[]> {
