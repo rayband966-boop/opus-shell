@@ -258,6 +258,34 @@ fs.writeFileSync(webviewHeader, Buffer.from(await wvRes.arrayBuffer()));
 const licRes = await fetch(`https://raw.githubusercontent.com/webview/webview/${WEBVIEW_VERSION}/LICENSE`);
 if (licRes.ok) fs.writeFileSync(path.join(webviewDir, 'WEBVIEW-LICENSE.txt'), await licRes.text());
 
+// On Windows, also get the WebView2 SDK headers (WebView2.h) from the Microsoft NuGet package.
+// webview.h needs them. Its built-in loader means no .lib or DLL is needed.
+if (platform === 'win32') {
+  const WEBVIEW2_VERSION = '1.0.1150.38';
+  console.log(`[build-native] downloading WebView2 SDK headers ${WEBVIEW2_VERSION}`);
+  const wv2Res = await fetch(`https://nuget.org/api/v2/package/Microsoft.Web.WebView2/${WEBVIEW2_VERSION}`);
+  if (!wv2Res.ok) throw new Error(`Could not download the WebView2 SDK: HTTP ${wv2Res.status}`);
+  const wv2Pkg = path.join(buildDir, 'webview2.zip');
+  fs.writeFileSync(wv2Pkg, Buffer.from(await wv2Res.arrayBuffer()));
+  const wv2Dir = path.join(buildDir, 'webview2');
+  rmrf(wv2Dir);
+  fs.mkdirSync(wv2Dir, { recursive: true });
+  // Extract the package with PowerShell (included on Windows).
+  run('powershell', [
+    '-NoProfile',
+    '-Command',
+    `Expand-Archive -LiteralPath "${wv2Pkg}" -DestinationPath "${wv2Dir}" -Force`,
+  ]);
+  const wv2Include = path.join(wv2Dir, 'build', 'native', 'include');
+  if (!fs.existsSync(path.join(wv2Include, 'WebView2.h'))) {
+    throw new Error('The WebView2 SDK package does not contain WebView2.h.');
+  }
+  for (const entry of fs.readdirSync(wv2Include)) {
+    fs.copyFileSync(path.join(wv2Include, entry), path.join(webviewDir, entry));
+  }
+  rmrf(wv2Pkg);
+}
+
 // 4. Build the native window with CMake.
 run('cmake', ['-S', nativeSrcDir, '-B', cmakeDir, '-DCMAKE_BUILD_TYPE=Release']);
 run('cmake', ['--build', cmakeDir, '--config', 'Release']);
@@ -329,7 +357,7 @@ if (platform === 'linux') {
   console.log(`[build-native] zip: ${path.basename(zipFile)} (${formatMB(fs.statSync(zipFile).size)})`);
 }
 
-// 6. Checksums.
+// 6. Checksums (one file per platform, so the two build jobs do not overwrite each other).
 const sums = archives.map((file) => `${sha256(file)}  ${path.basename(file)}`);
-fs.writeFileSync(path.join(outDir, 'SHA256SUMS-native.txt'), sums.join('\n') + '\n');
+fs.writeFileSync(path.join(outDir, `SHA256SUMS-native-${platform}.txt`), sums.join('\n') + '\n');
 console.log(`[build-native] done. Output is in ${path.relative(root, outDir)}/.`);

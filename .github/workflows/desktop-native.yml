@@ -100,4 +100,4 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --title "Opus Shell $VERSION" --notes-file RELEASE_NOTES.md
           fi
-          gh release upload "$TAG" release/native/*.tar.gz release/native/*.deb release/native/*.zip release/native/SHA256SUMS-native.txt --clobber
+          gh release upload "$TAG" release/native/*.tar.gz release/native/*.deb release/native/*.zip release/native/SHA256SUMS-native-*.txt --clobber
