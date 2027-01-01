@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Store } from './db';
@@ -307,9 +308,15 @@ function sanitizeSettingsPatch(current: StoredSettings, body: Record<string, unk
     if (typeof body.memoryEnabled !== 'boolean') throw new HttpError(400, 'INVALID_SETTING', 'memoryEnabled must be true or false.');
     next.memoryEnabled = body.memoryEnabled;
   }
-  if (body.pcAccess !== undefined) {
+  if (body.pcAccessMode !== undefined) {
+    if (typeof body.pcAccessMode !== 'string' || !['off', 'ask', 'full'].includes(body.pcAccessMode)) {
+      throw new HttpError(400, 'INVALID_SETTING', 'pcAccessMode must be one of: off, ask, full');
+    }
+    next.pcAccessMode = body.pcAccessMode as StoredSettings['pcAccessMode'];
+  } else if (body.pcAccess !== undefined) {
+    // Older clients send a true/false switch. Keep them working.
     if (typeof body.pcAccess !== 'boolean') throw new HttpError(400, 'INVALID_SETTING', 'pcAccess must be true or false.');
-    next.pcAccess = body.pcAccess;
+    next.pcAccessMode = body.pcAccess ? 'full' : 'off';
   }
   if (body.pcWorkspace !== undefined) {
     if (typeof body.pcWorkspace !== 'string') throw new HttpError(400, 'INVALID_SETTING', 'pcWorkspace must be a string.');
@@ -436,6 +443,8 @@ export function createApp(options: AppOptions): App {
 
   const staticDir = options.staticDir ? path.resolve(options.staticDir) : null;
   const staticAssets = options.staticAssets ?? null;
+  // PC tool approvals in "ask" mode: approval id -> resolver. In memory only.
+  const pendingApprovals = new Map<string, (approved: boolean) => void>();
 
   async function runAssistantStream(
     req: http.IncomingMessage,
@@ -462,10 +471,16 @@ export function createApp(options: AppOptions): App {
 
     const ac = new AbortController();
     let clientClosed = false;
+    const approvalIds: string[] = [];
     res.on('close', () => {
       if (!res.writableEnded) {
         clientClosed = true;
         ac.abort();
+        // A closed stream denies every action that is still waiting for an answer.
+        for (const id of approvalIds) {
+          const resolve = pendingApprovals.get(id);
+          if (resolve) resolve(false);
+        }
       }
     });
 
@@ -474,7 +489,8 @@ export function createApp(options: AppOptions): App {
     let usage: import('./types').TokenUsage | null = null;
     const toolSteps: ToolStep[] = [];
     const workspace = settings.pcWorkspace.trim();
-    const pcOn = Boolean(settings.pcAccess && workspace && isWorkspaceDir(workspace));
+    const pcMode = settings.pcAccessMode === 'full' || settings.pcAccessMode === 'ask' ? settings.pcAccessMode : 'off';
+    const pcOn = Boolean(pcMode !== 'off' && workspace && isWorkspaceDir(workspace));
     try {
       const history = buildTurns(store, conversation.id, assistantId);
       const systemPrompt = buildSystemPrompt(store, settings, conversation, pcOn ? workspace : '');
@@ -491,6 +507,30 @@ export function createApp(options: AppOptions): App {
                 toolSteps.push(step);
                 sendSse(res, 'tool', step);
               },
+              // Ask mode: every single action waits for the user's yes or no.
+              requireApproval:
+                pcMode === 'ask'
+                  ? (name, args) =>
+                      new Promise<boolean>((resolve) => {
+                        if (clientClosed || ac.signal.aborted) {
+                          resolve(false);
+                          return;
+                        }
+                        const id = randomUUID();
+                        let settled = false;
+                        const finish = (approved: boolean) => {
+                          if (settled) return;
+                          settled = true;
+                          clearTimeout(timer);
+                          pendingApprovals.delete(id);
+                          resolve(approved);
+                        };
+                        const timer = setTimeout(() => finish(false), 10 * 60 * 1000);
+                        pendingApprovals.set(id, finish);
+                        approvalIds.push(id);
+                        sendSse(res, 'approval', { id, name, args });
+                      })
+                  : undefined,
             }
           : undefined,
         onDelta: (delta) => {
@@ -908,6 +948,19 @@ export function createApp(options: AppOptions): App {
         reason,
         models,
       });
+      return;
+    }
+
+    // ---- PC action approvals ("ask" mode)
+    match = pathname.match(/^\/api\/approvals\/([^/]+)$/);
+    if (match) {
+      if (method !== 'POST') throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method not allowed.');
+      const id = decodeURIComponent(match[1]);
+      const body = await readJson(req);
+      const resolve = pendingApprovals.get(id);
+      if (!resolve) throw new HttpError(404, 'APPROVAL_NOT_FOUND', 'This action is no longer waiting for an answer.');
+      resolve(Boolean(body.approved));
+      sendJson(res, 200, { ok: true, approved: Boolean(body.approved) });
       return;
     }
 
