@@ -762,6 +762,12 @@ test('openrouter/free is accepted and a 429 rate limit fails over to the next co
     } catch {
       model = '';
     }
+    if (url.startsWith('https://openrouter.ai/api/v1/auth/key')) {
+      return new Response(JSON.stringify({ data: { label: 'test key' } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
     if (url.startsWith('https://openrouter.ai/api/v1/models')) {
       return new Response(JSON.stringify({ data: [{ id: 'openrouter/free' }, { id: 'other:free', pricing: { prompt: '0', completion: '0' } }] }), {
         status: 200,

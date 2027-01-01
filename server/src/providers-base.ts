@@ -354,6 +354,26 @@ export async function checkProvider(id: ProviderId, settings: StoredSettings): P
   const baseUrl = effectiveBaseUrl(id, settings);
   const started = Date.now();
   try {
+    // OpenRouter's /models endpoint is public, so it answers even with a bad or
+    // missing key. Probe the authenticated /auth/key endpoint first so Settings,
+    // /api/health and /api/models report the real connection state.
+    if (id === 'openrouter') {
+      const apiKey = effectiveApiKey(id, settings);
+      if (apiKey) {
+        let probeRes: Response;
+        try {
+          probeRes = await fetch(`${baseUrl}/auth/key`, {
+            headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+            signal: combineSignals(MODEL_LIST_TIMEOUT_MS),
+          });
+        } catch (err) {
+          throw networkError(id, baseUrl, err);
+        }
+        if (!probeRes.ok) {
+          throw authError(id, probeRes.status, await readErrorDetail(probeRes));
+        }
+      }
+    }
     const models = await listModels(id, settings);
     const latencyMs = Date.now() - started;
     if (models.length === 0) {
