@@ -243,6 +243,13 @@ function normSettings(raw: any): Settings {
   }
   const reasoning = str(raw?.reasoning, 'off');
   const fallbackRaw = raw?.fallbackProvider ?? raw?.fallback_provider;
+  const rawPcMode = raw?.pcAccessMode ?? raw?.pc_access_mode;
+  const pcAccessMode: Settings['pcAccessMode'] =
+    rawPcMode === 'ask' || rawPcMode === 'full' || rawPcMode === 'off'
+      ? rawPcMode
+      : Boolean(raw?.pcAccess ?? raw?.pc_access)
+        ? 'full'
+        : 'off';
   return {
     provider: str(raw?.provider, 'ollama'),
     fallbackProvider: fallbackRaw === undefined || fallbackRaw === null ? 'groq' : str(fallbackRaw),
@@ -254,7 +261,7 @@ function normSettings(raw: any): Settings {
     reasoning: (reasoning === 'low' || reasoning === 'medium' || reasoning === 'high' ? reasoning : 'off') as Settings['reasoning'],
     theme: (raw?.theme === 'dark' || raw?.theme === 'system' ? raw.theme : 'light') as Settings['theme'],
     memoryEnabled: raw?.memoryEnabled === undefined && raw?.memory_enabled === undefined ? true : Boolean(raw?.memoryEnabled ?? raw?.memory_enabled),
-    pcAccess: Boolean(raw?.pcAccess ?? raw?.pc_access),
+    pcAccessMode,
     pcWorkspace: str(raw?.pcWorkspace ?? raw?.pc_workspace),
     hasKeys,
   };
@@ -425,6 +432,7 @@ export interface StreamHandlers {
   onDelta?: (text: string) => void;
   onReasoning?: (text: string) => void;
   onTool?: (step: ToolStep) => void;
+  onApproval?: (data: { id: string; name: string; args: string }) => void;
   onDone?: (data: { message?: Message; conversation?: Conversation }) => void;
   onError?: (message: string) => void;
 }
@@ -454,6 +462,14 @@ function dispatchEvent(eventName: string, data: any, handlers: StreamHandlers): 
   }
   if (type === 'tool') {
     handlers.onTool?.(normToolStep(data));
+    return;
+  }
+  if (type === 'approval') {
+    handlers.onApproval?.({
+      id: str(data.id),
+      name: str(data.name, 'tool'),
+      args: str(data.args ?? data.arguments),
+    });
     return;
   }
   if (type === 'done' || type === 'complete') {
@@ -580,6 +596,14 @@ export async function regenerate(
 }
 
 /* ---------- attachments ---------- */
+
+// Ask mode: answer one waiting PC action (approve or deny it).
+export async function respondApproval(id: string, approved: boolean): Promise<void> {
+  await request<any>(`/approvals/${encodeURIComponent(id)}`, {
+    method: 'POST',
+    body: JSON.stringify({ approved }),
+  });
+}
 
 function readAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
