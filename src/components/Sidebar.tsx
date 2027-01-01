@@ -222,6 +222,22 @@ export default function Sidebar({
             <span className="nav-icon">{theme === 'dark' ? <SunIcon size={17} /> : <MoonIcon size={17} />}</span>
             <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
           </button>
+          <div className="sidebar-mobile-bottom">
+            <span className="sidebar-avatar" aria-hidden="true">
+              O
+            </span>
+            <button
+              type="button"
+              className="new-chat-pill"
+              onClick={() => {
+                onNewChat();
+                onClose();
+              }}
+            >
+              <PlusIcon size={20} />
+              <span>New chat</span>
+            </button>
+          </div>
         </div>
       </aside>
     </>

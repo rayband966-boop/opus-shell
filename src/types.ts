@@ -2,6 +2,14 @@ export type Role = 'user' | 'assistant' | 'system';
 export type MessageStatus = 'complete' | 'streaming' | 'error' | 'stopped';
 export type ThemeChoice = 'light' | 'dark' | 'system';
 export type ReasoningLevel = 'off' | 'low' | 'medium' | 'high';
+export type PcAccessMode = 'off' | 'ask' | 'full';
+
+export interface ApprovalRequest {
+  id: string;
+  name: string;
+  args: string;
+  status: 'pending' | 'approved' | 'denied';
+}
 
 export type AttachmentKind = 'text' | 'image' | 'file';
 
@@ -47,6 +55,8 @@ export interface Message {
   attachments?: Attachment[];
   usage?: TokenUsage | null;
   tools?: ToolStep[];
+  /** PC actions that wait for the user's yes or no (ask mode). Local only. */
+  approvals?: ApprovalRequest[];
   createdAt: number | string;
   model?: string | null;
   /** Local only: the send failed before the server saved the user message. */
@@ -168,7 +178,7 @@ export interface Settings {
   reasoning: ReasoningLevel;
   theme: ThemeChoice;
   memoryEnabled: boolean;
-  pcAccess: boolean;
+  pcAccessMode: PcAccessMode;
   pcWorkspace: string;
   hasKeys: Record<string, boolean>;
 }
@@ -184,7 +194,7 @@ export interface SettingsPatch {
   reasoning?: ReasoningLevel;
   theme?: ThemeChoice;
   memoryEnabled?: boolean;
-  pcAccess?: boolean;
+  pcAccessMode?: PcAccessMode;
   pcWorkspace?: string;
 }
 

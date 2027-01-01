@@ -8,6 +8,7 @@ import { AlertIcon, CheckIcon, ChevronRightIcon, CopyIcon, OpusMark, RefreshIcon
 interface MessageItemProps {
   message: Message;
   streaming: boolean;
+  onApproval?: (approvalId: string, approved: boolean) => void;
   onRetry: () => void;
 }
 
@@ -50,7 +51,7 @@ function AttachmentChips({ message }: { message: Message }) {
   );
 }
 
-export default function MessageItem({ message, streaming, onRetry }: MessageItemProps) {
+export default function MessageItem({ message, streaming, onApproval, onRetry }: MessageItemProps) {
   const [copied, setCopied] = useState(false);
   const [showReasoning, setShowReasoning] = useState(false);
   const reasoningSeen = useRef(false);
@@ -102,6 +103,44 @@ export default function MessageItem({ message, streaming, onRetry }: MessageItem
               <span className="thinking-len">{reasoning.length} chars</span>
             </button>
             {showReasoning && <div className="thinking-text">{reasoning}</div>}
+          </div>
+        )}
+
+        {message.approvals && message.approvals.length > 0 && (
+          <div className="approvals">
+            {message.approvals.map((a) => (
+              <div key={a.id} className={`approval-card ${a.status}`}>
+                <div className="approval-head">
+                  <span className="approval-title">
+                    {a.status === 'pending'
+                      ? 'Permission needed'
+                      : a.status === 'approved'
+                        ? 'Approved'
+                        : 'Denied'}
+                  </span>
+                  <span className="approval-tool">{toolLabel(a.name)}</span>
+                </div>
+                {a.args && <pre className="approval-args">{a.args}</pre>}
+                {a.status === 'pending' && (
+                  <div className="approval-actions">
+                    <button
+                      type="button"
+                      className="btn primary small"
+                      onClick={() => onApproval?.(a.id, true)}
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={() => onApproval?.(a.id, false)}
+                    >
+                      Deny
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         )}
 
