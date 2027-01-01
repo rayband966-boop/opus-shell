@@ -409,11 +409,18 @@ export default function App() {
           streamStarted = true;
           patchAsst((m) => ({ ...m, tools: [...(m.tools || []), step] }));
         },
+        onApproval: (a) => {
+          streamStarted = true;
+          patchAsst((m) => ({
+            ...m,
+            approvals: [...(m.approvals || []), { id: a.id, name: a.name, args: a.args, status: 'pending' as const }],
+          }));
+        },
         onDone: (d) => {
           streamStarted = true;
           patchAsst((m) =>
             d.message
-              ? { ...d.message, conversationId: convId, status: d.message.status || 'complete' }
+              ? { ...d.message, conversationId: convId, status: d.message.status || 'complete', approvals: m.approvals }
               : { ...m, status: 'complete' },
           );
         },
@@ -537,6 +544,25 @@ export default function App() {
 
   const handleStop = useCallback(() => {
     abortRef.current?.abort();
+  }, []);
+
+  const handleApproval = useCallback((messageId: string, approvalId: string, approved: boolean) => {
+    const mark = (status: 'pending' | 'approved' | 'denied') =>
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id !== messageId
+            ? m
+            : {
+                ...m,
+                approvals: (m.approvals || []).map((a) => (a.id === approvalId ? { ...a, status } : a)),
+              },
+        ),
+      );
+    mark(approved ? 'approved' : 'denied');
+    void api.respondApproval(approvalId, approved).catch((e: any) => {
+      mark('pending');
+      toast(e?.message || 'Could not send your answer. Try again.', 'error');
+    });
   }, []);
 
   /* ---------- conversation actions ---------- */
@@ -801,6 +827,7 @@ export default function App() {
             connected={connected}
             onSend={handleSend}
             onStop={handleStop}
+            onApproval={handleApproval}
             onRetry={handleRetry}
             onReload={() => {
               if (activeIdRef.current) void loadConversation(activeIdRef.current);
