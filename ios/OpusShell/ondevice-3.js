@@ -167,12 +167,14 @@
   async function pickModel(s, provider, explicitModel) {
     var models = await OD.listModels(provider, s).catch(function () { return []; });
     var ids = models.map(function (m) { return m.id; });
+    // OpenRouter's free-models router always works, even when the model list is slow to include it.
+    function allowed(id) { return ids.indexOf(id) >= 0 || (provider === 'openrouter' && id === 'openrouter/free'); }
     if (explicitModel) {
-      if (ids.indexOf(explicitModel) < 0) throw OD.httpError(422, 'MODEL_NOT_FOUND', 'The model "' + explicitModel + '" is not offered by the active provider.');
+      if (!allowed(explicitModel)) throw OD.httpError(422, 'MODEL_NOT_FOUND', 'The model "' + explicitModel + '" is not offered by the active provider.');
       return explicitModel;
     }
-    if (s.model && ids.indexOf(s.model) >= 0) return s.model;
-    var model = ids[0] || '';
+    if (s.model && allowed(s.model)) return s.model;
+    var model = (provider === 'openrouter' && ids.indexOf('openrouter/free') < 0) ? 'openrouter/free' : (ids[0] || '');
     if (!model) throw OD.httpError(422, 'NO_MODEL', 'The active provider did not list any models.');
     s.model = model;
     OD.saveSettings(s);
@@ -183,13 +185,18 @@
     var provider = s.provider;
     var status = await OD.checkProvider(provider, s);
     if (status.connected) return { provider: provider, model: await pickModel(s, provider, explicitModel), status: status };
-    var fb = s.fallbackProvider;
-    if (fb && fb !== provider) {
+    // Try each fallback in order: the picked provider (or, with 'auto', connected free tiers).
+    var candidates = OD.fallbackCandidates(s, provider);
+    var lastReason = '';
+    for (var i = 0; i < candidates.length; i++) {
+      var fb = candidates[i];
       var fbStatus = await OD.checkProvider(fb, s);
-      if (fbStatus.connected) {
-        return { provider: fb, model: await pickModel(s, fb, explicitModel), status: fbStatus, fallbackFrom: { provider: provider, reason: status.reason } };
-      }
-      throw OD.httpError(503, 'AI_DISCONNECTED', status.reason + ' The fallback provider (' + OD.META[fb].name + ') also did not answer: ' + fbStatus.reason);
+      if (!fbStatus.connected) { lastReason = fbStatus.reason; continue; }
+      return { provider: fb, model: await pickModel(s, fb, explicitModel), status: fbStatus, fallbackFrom: { provider: provider, reason: status.reason } };
+    }
+    if (candidates.length > 0) {
+      var names = candidates.map(function (id) { return OD.META[id].name; }).join(', ');
+      throw OD.httpError(503, 'AI_DISCONNECTED', status.reason + ' The fallback provider (' + names + ') also did not answer: ' + lastReason);
     }
     throw OD.httpError(503, 'AI_DISCONNECTED', status.reason);
   }
@@ -203,6 +210,8 @@
     var text = '';
     var reasoning = '';
     var finished = false;
+    var curProvider = resolved.provider;
+    var curModel = resolved.model;
 
     function finalize(status, errorMessage) {
       if (finished) return null;
@@ -215,8 +224,8 @@
       msg.reasoning = msg.reasoning || reasoning;
       msg.status = status;
       msg.error = errorMessage || null;
-      msg.model = resolved.model;
-      msg.provider = resolved.provider;
+      msg.model = curModel;
+      msg.provider = curProvider;
       conversation.updatedAt = Date.now();
       try { saveDb(); } catch (e) { /* storage full: keep the stream going */ }
       return msg;
@@ -251,20 +260,52 @@
 
         emit('meta', {
           conversationId: conversation.id, userMessage: userMessage, assistantMessageId: assistantId,
-          provider: resolved.provider, model: resolved.model, fallbackFrom: resolved.fallbackFrom || null
+          provider: curProvider, model: curModel, fallbackFrom: resolved.fallbackFrom || null
         });
 
         (async function () {
           try {
             var history = buildTurns(conversation.id, assistantId);
             var systemPrompt = buildSystemPrompt(s, conversation);
-            var result = await OD.streamChat(resolved.provider, {
-              settings: s, model: resolved.model, systemPrompt: systemPrompt, turns: history, signal: ac.signal,
-              onDelta: function (delta) {
-                if (delta.reasoning) { reasoning += delta.reasoning; emit('reasoning', { text: delta.reasoning }); }
-                if (delta.text) { text += delta.text; emit('delta', { text: delta.text }); }
+            var tried = [curProvider];
+            var result = null;
+            for (;;) {
+              try {
+                result = await OD.streamChat(curProvider, {
+                  settings: s, model: curModel, systemPrompt: systemPrompt, turns: history, signal: ac.signal,
+                  onDelta: function (delta) {
+                    if (delta.reasoning) { reasoning += delta.reasoning; emit('reasoning', { text: delta.reasoning }); }
+                    if (delta.text) { text += delta.text; emit('delta', { text: delta.text }); }
+                  }
+                });
+                break;
+              } catch (err) {
+                if (finished) return;
+                if (ac.signal.aborted || (err && err.name === 'AbortError')) throw err;
+                // Free-tier failover: on HTTP 429 before any text, try the other connected free providers.
+                var rateLimited = err && (err.status === 429 || err.code === 'RATE_LIMIT');
+                if (!rateLimited || text || reasoning) throw err;
+                var cands = OD.fallbackCandidates(s, curProvider);
+                var switched = false;
+                for (var ci = 0; ci < cands.length; ci++) {
+                  var cid = cands[ci];
+                  if (tried.indexOf(cid) >= 0) continue;
+                  tried.push(cid);
+                  var cst = await OD.checkProvider(cid, s);
+                  if (!cst.connected) continue;
+                  try {
+                    var nm = await pickModel(s, cid, undefined);
+                    var from = { provider: curProvider, reason: err && err.message ? err.message : 'Rate limited.' };
+                    curProvider = cid;
+                    curModel = nm;
+                    emit('meta', { conversationId: conversation.id, assistantMessageId: assistantId, provider: curProvider, model: curModel, fallbackFrom: from });
+                    switched = true;
+                    break;
+                  } catch (pe) { /* try the next provider */ }
+                }
+                if (!switched) throw err;
               }
-            });
+            }
             if (!text && result.text) { text = result.text; emit('delta', { text: result.text }); }
             if (!reasoning && result.reasoning) { reasoning = result.reasoning; emit('reasoning', { text: result.reasoning }); }
             if (finished || ac.signal.aborted) { finalize('stopped', null); end(); return; }

@@ -312,5 +312,5 @@
   OD.checkProvider = checkProvider;
   OD.streamChat = streamChat;
   OD.baseUrl = baseUrl;
-  OD.apiKey = key;
+  OD.apiKey = apiKey;
 })();
