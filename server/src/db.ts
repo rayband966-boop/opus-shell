@@ -27,11 +27,17 @@ export class Store extends StoreBase {
         parsed = {};
       }
     }
-    return {
+    const merged: StoredSettings = {
       ...DEFAULT_SETTINGS,
       ...parsed,
       apiKeys: { ...DEFAULT_SETTINGS.apiKeys, ...(parsed.apiKeys ?? {}) },
     };
+    // Older databases stored a true/false switch. Keep it working: true meant full access.
+    const rawMode = (parsed as { pcAccessMode?: unknown; pcAccess?: unknown }).pcAccessMode;
+    if (rawMode !== 'off' && rawMode !== 'ask' && rawMode !== 'full') {
+      merged.pcAccessMode = (parsed as { pcAccess?: unknown }).pcAccess ? 'full' : 'off';
+    }
+    return merged;
   }
 
   saveSettings(settings: StoredSettings): void {
