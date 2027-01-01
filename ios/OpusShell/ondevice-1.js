@@ -56,7 +56,7 @@
     systemPrompt: '',
     temperature: 0.7,
     reasoning: 'off',
-    theme: 'light',
+    theme: 'dark',
     memoryEnabled: true
   };
 
