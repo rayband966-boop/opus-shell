@@ -153,6 +153,9 @@ export interface OpusDesktopBridge {
   setRemoteServer: (url: string | null) => Promise<DesktopServerSetResult>;
   testRemoteServer: (url: string) => Promise<DesktopServerTestResult>;
   openRouterLogin: () => Promise<DesktopLoginResult>;
+  // Optional: keep the app alive in the background while a reply streams.
+  beginBackground?: () => void;
+  endBackground?: () => void;
 }
 
 export interface Status {

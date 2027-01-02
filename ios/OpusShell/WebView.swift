@@ -34,6 +34,12 @@ private let bridgeScript = """
           resolve({ ok: false, message: 'Could not start OpenRouter sign-in.' });
         }
       });
+    },
+    beginBackground: function () {
+      try { window.webkit.messageHandlers.opusBackground.postMessage({ active: true }); } catch (e) {}
+    },
+    endBackground: function () {
+      try { window.webkit.messageHandlers.opusBackground.postMessage({ active: false }); } catch (e) {}
     }
   };
 })();
@@ -68,6 +74,7 @@ struct WebView: UIViewRepresentable {
         config.setURLSchemeHandler(scheme, forURLScheme: "opuslocal")
         context.coordinator.schemeHandler = scheme
         controller.add(context.coordinator, name: "opusOpenRouterLogin")
+        controller.add(context.coordinator, name: "opusBackground")
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
@@ -101,6 +108,11 @@ struct WebView: UIViewRepresentable {
 
         // "Sign in with OpenRouter" tapped in the web client.
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            if message.name == "opusBackground" {
+                let active = (message.body as? [String: Any])?["active"] as? Bool ?? false
+                if active { BackgroundKeeper.shared.start() } else { BackgroundKeeper.shared.stop() }
+                return
+            }
             guard message.name == "opusOpenRouterLogin" else { return }
             if auth != nil {
                 sendResult(["ok": false, "message": "An OpenRouter sign-in is already open."], reload: false)

@@ -12,7 +12,8 @@
     "start": "tsx server/src/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p server/tsconfig.json",
     "test": "tsx --test server/test/api.test.ts server/test/pair.test.ts",
-    "test:server": "tsx --test server/test/api.test.ts"
+    "test:server": "tsx --test server/test/api.test.ts",
+    "check:parity": "node scripts/check-ondevice-parity.mjs"
   },
   "dependencies": {
     "react": "^19.1.0",

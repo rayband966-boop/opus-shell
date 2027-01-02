@@ -279,3 +279,6 @@ html[data-reduce-motion='on'] *::after {
     font-size: calc(14.5px * var(--text-scale));
   }
 }
+.task-status { display: inline-flex; align-items: center; gap: 6px; padding: 6px 2px; color: var(--text-3); font-size: 13px; }
+.task-status-icon { opacity: 0.8; }
+.task-status-text { font-weight: 500; }
