@@ -67,7 +67,7 @@ html {
     margin: 0 0 2px;
   }
   .page-sub {
-    font-size: 12.5px;
+    font-size: 12px;
     line-height: 1.45;
   }
   .page-head-actions {
@@ -252,16 +252,16 @@ html[data-reduce-motion='on'] *::after {
     font-size: calc(13px * var(--text-scale));
   }
   .md-h1 {
-    font-size: calc(23px * var(--text-scale));
+    font-size: calc(14px * var(--text-scale));
   }
   .md-h2 {
-    font-size: calc(20px * var(--text-scale));
+    font-size: calc(14px * var(--text-scale));
   }
   .md-h3 {
-    font-size: calc(17.5px * var(--text-scale));
+    font-size: calc(14px * var(--text-scale));
   }
   .md-h4 {
-    font-size: calc(16px * var(--text-scale));
+    font-size: calc(14px * var(--text-scale));
   }
   .usage-value {
     font-size: calc(24px * var(--text-scale));
