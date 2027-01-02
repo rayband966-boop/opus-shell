@@ -530,7 +530,8 @@ export default function App() {
           patchAsst((m) => ({
             ...m,
             status: 'error',
-            error: 'Reply was interrupted when you left the app. Tap retry to continue.',
+            error: 'You left the app before the reply finished. Tap retry to continue.',
+            interrupted: true,
           }));
         } else if (err?.name === 'AbortError' || ctrl.signal.aborted) {
           patchAsst((m) => ({ ...m, status: 'stopped' }));
@@ -607,7 +608,7 @@ export default function App() {
     [beginSend, connected, replaceRoute],
   );
 
-  const handleRetry = useCallback(() => {
+  const handleRetry = useCallback(async () => {
     const convId = activeIdRef.current;
     if (!convId || streamingRef.current) return;
     if (!connected) {
@@ -628,6 +629,28 @@ export default function App() {
       if (messages[i].role === 'assistant') {
         lastAssistant = messages[i];
         break;
+      }
+    }
+    if (lastAssistant && lastAssistant.status === 'error' && lastAssistant.interrupted) {
+      // Re-run the last request. If the app was hidden before the stream opened,
+      // the server may not have kept the user message, so send it again.
+      let serverHasUser = false;
+      try {
+        const detail = await api.getConversation(convId);
+        for (let i = detail.messages.length - 1; i >= 0; i--) {
+          if (detail.messages[i].role === 'user') {
+            serverHasUser = detail.messages[i].content === lastUserMsg.content;
+            break;
+          }
+        }
+      } catch {
+        // Cannot check now. Try to regenerate and show its error if it fails.
+        serverHasUser = true;
+      }
+      if (!serverHasUser) {
+        setMessages(messages.slice(0, lastUser));
+        beginSend(convId, lastUserMsg.content, lastUserMsg.attachments || []);
+        return;
       }
     }
     if (lastAssistant && lastAssistant.status === 'error' && lastAssistant.unsaved) {
@@ -858,7 +881,6 @@ export default function App() {
   }
 
   if (bootError || !settings) {
-    const remote = api.isRemoteServer();
     return (
       <div className="boot">
         <div className="boot-mark">
@@ -866,12 +888,12 @@ export default function App() {
         </div>
         <div className="boot-text">Could not open Opus Shell</div>
         <div className="boot-sub">{bootError || 'The server did not respond.'}</div>
-        {remote && <div className="boot-sub">Remote server: {api.serverBaseUrl()}</div>}
+        {api.isRemoteServer() && <div className="boot-sub">Remote server: {api.serverBaseUrl()}</div>}
         <div className="test-row" style={{ justifyContent: 'center' }}>
           <button type="button" className="btn primary" onClick={() => void loadAll()}>
             Try again
           </button>
-          {remote && window.opusDesktop && (
+          {api.isRemoteServer() && window.opusDesktop && (
             <button
               type="button"
               className="btn ghost"

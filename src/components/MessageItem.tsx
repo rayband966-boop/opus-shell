@@ -190,7 +190,8 @@ export default function MessageItem({ message, streaming, onApproval, onRetry }:
           <div className="error-note" role="alert">
             <AlertIcon size={15} />
             <div className="error-text">
-              <strong>Reply failed.</strong> {message.error || 'The provider returned an error.'}
+              <strong>{message.interrupted ? 'Reply interrupted.' : 'Reply failed.'}</strong>{' '}
+              {message.error || 'The provider returned an error.'}
             </div>
             <button type="button" className="btn ghost small" onClick={onRetry}>
               <RefreshIcon size={13} />
