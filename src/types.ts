@@ -61,6 +61,8 @@ export interface Message {
   model?: string | null;
   /** Local only: the send failed before the server saved the user message. */
   unsaved?: boolean;
+  /** Local only: the stream stopped because the page was hidden. */
+  interrupted?: boolean;
 }
 
 export interface Conversation {
