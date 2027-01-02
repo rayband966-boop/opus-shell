@@ -446,6 +446,7 @@ export default function App() {
       };
       setMessages((prev) => [...prev, placeholder]);
       markStreaming(true);
+      window.opusDesktop?.beginBackground?.();
       const ctrl = new AbortController();
       abortRef.current = ctrl;
       streamingConvRef.current = convId;
@@ -524,6 +525,7 @@ export default function App() {
           }));
         }
       } finally {
+        window.opusDesktop?.endBackground?.();
         markStreaming(false);
         abortRef.current = null;
         streamingConvRef.current = null;

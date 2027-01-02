@@ -3,7 +3,7 @@ import type { Message } from '../types';
 import { attachmentUrl } from '../api';
 import { formatTokens } from '../format';
 import Markdown from './Markdown';
-import { AlertIcon, CheckIcon, ChevronRightIcon, CopyIcon, OpusMark, RefreshIcon } from './Icons';
+import { AlertIcon, CheckIcon, ChevronRightIcon, CopyIcon, OpusMark, RefreshIcon, SparkIcon } from './Icons';
 
 interface MessageItemProps {
   message: Message;
@@ -61,10 +61,10 @@ export default function MessageItem({ message, streaming, onApproval, onRetry }:
   const isError = message.status === 'error';
   const isStopped = message.status === 'stopped';
 
+  // Keep the reasoning block collapsed while streaming; show a compact status chip instead.
   useEffect(() => {
     if (reasoning && !content && !reasoningSeen.current) {
       reasoningSeen.current = true;
-      setShowReasoning(true);
     }
   }, [reasoning, content]);
 
@@ -95,6 +95,16 @@ export default function MessageItem({ message, streaming, onApproval, onRetry }:
         <OpusMark size={16} />
       </div>
       <div className="msg-body">
+        {streaming && !content && (
+          <div className="task-status" role="status" aria-live="polite">
+            <SparkIcon size={14} className="task-status-icon" />
+            <span className="task-status-text">
+              {message.tools && message.tools.length > 0
+                ? `Using ${toolLabel(message.tools[message.tools.length - 1].name)}…`
+                : 'Thinking…'}
+            </span>
+          </div>
+        )}
         {reasoning && (
           <div className={`thinking${showReasoning ? ' open' : ''}`}>
             <button type="button" className="thinking-toggle" onClick={() => setShowReasoning((v) => !v)}>
