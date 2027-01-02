@@ -839,6 +839,51 @@ test('openrouter/free is accepted and a 429 rate limit fails over to the next co
   }
 });
 
+test('openrouter reports disconnected when the API key is rejected (HTTP 401)', async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('https://openrouter.ai/api/v1/auth/key')) {
+      return new Response(JSON.stringify({ error: { message: 'User not found.', code: 401 } }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (url.startsWith('https://openrouter.ai/api/v1/models')) {
+      return new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+  try {
+    const saved = await api('PUT', '/api/settings', {
+      provider: 'openrouter',
+      fallbackProvider: 'auto',
+      model: 'openrouter/free',
+      apiKeys: { openrouter: 'sk-or-bad-key-0000' },
+    });
+    assert.equal(saved.status, 200);
+
+    const status = await api('GET', '/api/providers/openrouter/status');
+    assert.equal(status.json.connected, false);
+    assert.match(status.json.reason, /rejected the API key \(HTTP 401\)/);
+
+    const models = await api('GET', '/api/models?provider=openrouter');
+    assert.equal(models.json.connected, false);
+    assert.deepEqual(models.json.models, []);
+    assert.match(models.json.reason, /rejected the API key \(HTTP 401\)/);
+  } finally {
+    globalThis.fetch = realFetch;
+    await api('PUT', '/api/settings', {
+      provider: 'ollama',
+      fallbackProvider: 'auto',
+      ollamaUrl: stub.url,
+      customBaseUrl: '',
+      model: '',
+      apiKeys: { openrouter: '' },
+    });
+  }
+});
+
 test('serves the client build with SPA fallback when staticDir is set', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opus-shell-static-'));
   fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html><title>Opus Shell</title>');
