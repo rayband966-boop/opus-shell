@@ -1,10 +1,10 @@
-# Opus Shell 1.5.0
+# Opus Shell 1.5.1
 
 ## Native desktop app (no Chrome, no Electron)
 
 - The desktop app is now a small native window that uses the webview that comes with your system: WebKitGTK on Linux and WebView2 on Windows. Chrome, Chromium and Electron are no longer bundled.
 - The window starts the bundled `opus-server` executable and stops it when the window closes. You do not need Node.js, npm or a browser.
-- Files: `opus-shell_1.5.0_amd64.deb` and `OpusShell-desktop-linux-x64.tar.gz` for Linux, `OpusShell-desktop-win32-x64.zip` for Windows, plus `SHA256SUMS-native.txt`.
+- Files: `opus-shell_1.5.1_amd64.deb` and `OpusShell-desktop-linux-x64.tar.gz` for Linux, `OpusShell-desktop-win32-x64.zip` for Windows, plus `SHA256SUMS-native.txt`.
 - Start menu entries: the Linux .deb adds **Opus Shell** to the application menu, and `install.sh` adds it for the current user. The Windows `Install OpusShell.cmd` adds **Opus Shell** shortcuts to the Desktop and the Start Menu.
 
 ## True-black dark theme
@@ -31,4 +31,4 @@
 
 ## Other
 
-- Version 1.5.0. 22 API tests pass. The bundled desktop server was built and checked on Linux; the native window is compiled by GitHub Actions and must be checked on a real desktop.
+- Version 1.5.1. 22 API tests pass. The bundled desktop server was built and checked on Linux; the native window is compiled by GitHub Actions and must be checked on a real desktop.
