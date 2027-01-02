@@ -30,9 +30,6 @@ targets:
           NSAllowsArbitraryLoads: true
         NSLocalNetworkUsageDescription: Opus Shell can talk to an Ollama server on your local network.
         ITSAppUsesNonExemptEncryption: false
-        UIBackgroundModes:
-          - audio
-          - fetch
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.opusshell.ios.beta
