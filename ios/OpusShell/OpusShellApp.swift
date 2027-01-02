@@ -75,7 +75,9 @@ final class BackgroundKeeper {
 private extension Data {
     mutating func appendLE<T: FixedWidthInteger>(_ value: T) {
         var v = value.littleEndian
-        withUnsafeBytes(of: &v) { append(contentsOf: $0) }
+        for i in 0..<MemoryLayout<T>.size {
+            append(UInt8((v >> (i * 8)) & 0xFF))
+        }
     }
 }
 
